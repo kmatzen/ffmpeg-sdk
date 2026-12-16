@@ -115,6 +115,7 @@ def test_hdr10_tags_and_flush(tmp_path):
         frames = list(reader)
         assert len(frames) == 3
         assert frames[0].color == ff.color.BT2020_PQ
+        assert frames[0].hdr_metadata == ff.HDR10Metadata()
         assert frames[0].format == "yuv420p10le"
         assert frames[-1].to_linear().mean() > 2
     probe = subprocess.check_output(
@@ -146,3 +147,111 @@ def test_streaming_worker_can_be_closed_early(monkeypatch):
     assert workers[0].poll() is None
     frames.close()
     assert workers[0].poll() is not None
+
+
+def test_indexed_vfr_b_frames_nonzero_origin(tmp_path):
+    path = tmp_path / "vfr.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=96x64:r=25:d=3",
+            "-vf",
+            "setpts=PTS+floor(N/3)+50",
+            "-fps_mode",
+            "vfr",
+            "-c:v",
+            "libx264",
+            "-g",
+            "12",
+            "-bf",
+            "2",
+            str(path),
+        ],
+        check=True,
+    )
+    with ff.VideoReader(path) as reader:
+        times = reader.build_index()
+        assert times[0] > 0
+        assert len(set(b - a for a, b in zip(times, times[1:]))) > 1
+        expected = [frame.numpy(copy=True) for frame in reader]
+        for i in [1, 60, 8, 0, 44, 17]:
+            reader.seek_time(times[i] - times[0], mode="exact")
+            frame = reader.read()
+            assert frame.timestamp == times[i]
+            np.testing.assert_array_equal(frame.numpy(), expected[i])
+            np.testing.assert_array_equal(reader.read().numpy(), expected[i + 1])
+
+
+def test_framewright_colors():
+    import os
+    from pathlib import Path
+
+    assets = os.getenv("FRAMEWRIGHT_ASSETS")
+    if not assets:
+        pytest.skip("Set FRAMEWRIGHT_ASSETS to Framewright's test_assets directory")
+    for name, bgr in {
+        "red": (0, 0, 255),
+        "green": (0, 255, 0),
+        "blue": (255, 0, 0),
+        "magenta": (255, 0, 255),
+        "skin": (87, 119, 178),
+    }.items():
+        with ff.VideoReader(Path(assets) / f"{name}_bt709_lossless.mkv") as reader:
+            frame = reader.read()
+            assert frame.color.matrix == "bt709"
+            assert frame.color.range == "limited"
+            np.testing.assert_allclose(frame.numpy()[0, 0], bgr, atol=5)
+            np.testing.assert_allclose(frame.numpy("bgr48le")[0, 0] / 257, bgr, atol=6)
+
+
+def test_disk_index_invalidation(tmp_path):
+    path, _ = clip(tmp_path)
+    cache = tmp_path / "cache"
+    with ff.VideoReader(path) as reader:
+        times = reader.build_index(cache_dir=cache)
+        assert len(list(cache.iterdir())) == 1
+        path.touch()
+        with pytest.raises(OSError, match="Source changed"):
+            reader.seek_frame(1)
+    with ff.VideoReader(path) as reader:
+        assert reader.build_index(cache_dir=cache) == times
+    next(cache.iterdir()).write_text("truncated")
+    with ff.VideoReader(path) as reader:
+        assert reader.build_index(cache_dir=cache) == times
+
+
+def test_lossless_h264_rgb(tmp_path):
+    if "libx264rgb" not in subprocess.check_output(
+        ["ffmpeg", "-hide_banner", "-encoders"], text=True
+    ):
+        pytest.skip("libx264rgb unavailable")
+    path = tmp_path / "rgb.mp4"
+    pixels = np.random.default_rng(77).integers(0, 256, size=(48, 64, 3), dtype=np.uint8)
+    with ff.VideoWriter(path, width=64, height=48, fps=24, codec="libx264rgb") as writer:
+        writer.write(pixels)
+    with ff.VideoReader(path) as reader:
+        np.testing.assert_array_equal(reader.read().numpy(), pixels)
+
+
+def test_pipeline_transform(tmp_path):
+    source, _ = clip(tmp_path)
+    target = tmp_path / "filtered.mkv"
+    unused = tmp_path / "unused.mp4"
+    job = ff.transcode(source, unused, scale=(32, 24), audio_codec=None)
+    with ff.VideoWriter(target, width=32, height=24, fps=25) as writer:
+
+        def paint(bgr):
+            bgr[:] = (22, 13, 202)
+            return bgr
+
+        assert job.process_frames(writer, paint, max_frames=3) == 3
+    assert not unused.exists()
+    with ff.VideoReader(target) as reader:
+        frames = list(reader)
+        assert len(frames) == 3
+        np.testing.assert_array_equal(frames[0].numpy()[0, 0], [22, 13, 202])

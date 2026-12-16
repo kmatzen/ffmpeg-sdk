@@ -60,15 +60,24 @@ jobs:
       - name: Install Debian FFmpeg and headers
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ffmpeg libavdevice-dev pkg-config cmake
+          apt-get install -y --no-install-recommends ffmpeg libavdevice-dev pkg-config cmake libopencv-core-dev
       - name: Test native library
         run: |
           c/build.sh
           build/test_ffir
-          cmake -S . -B build/native
+          cmake -S . -B build/native -DFFIR_TEST_OPENCV=ON
           cmake --build build/native
           ctest --test-dir build/native --output-on-failure
+      - name: Fetch pinned Framewright color fixtures
+        uses: actions/checkout@v6
+        with:
+          repository: kmatzen/framewright
+          ref: 2a623f10ecf72f48f8aee8fde4cd66eb0271f498
+          path: build/framewright
+          persist-credentials: false
       - name: Exercise SDK, graph, probe, visualization and language server
+        env:
+          FRAMEWRIGHT_ASSETS: build/framewright/test_assets
         run: |
           python -m pip install pytest numpy jsonschema
           tools/build_probe.sh
@@ -81,6 +90,35 @@ jobs:
           cd /tmp
           /tmp/sdk/bin/ffmpeg-sdk check "$GITHUB_WORKSPACE/examples/pip_grid.ff"
           /tmp/sdk/bin/python -c 'from ffmpeg_sdk._video import library; library()'
+
+  wasm:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: emscripten-core/emsdk
+          ref: 62a853cd3b3134398ce85cde8bb5cbb2ef0194cb # 4.0.10
+          path: build/emsdk
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: FFmpeg/FFmpeg
+          ref: 3a0867c2bfda4a4d4309ca1a8cbdc6175e67f587 # n7.1.5
+          path: build/ffmpeg-src
+          persist-credentials: false
+      - name: Test in-memory FFV1 sessions under Node
+        run: |
+          build/emsdk/emsdk install 4.0.10
+          build/emsdk/emsdk activate 4.0.10
+          source build/emsdk/emsdk_env.sh
+          export PATH="$GITHUB_WORKSPACE/build/emsdk/upstream/bin:$PATH"
+          FFMPEG_SRC="$GITHUB_WORKSPACE/build/ffmpeg-src" bash wasm/build.sh
+          node wasm/test.mjs
 
   test:
     needs: package
@@ -121,7 +159,7 @@ jobs:
         run: bash .github/verify.sh
 
   release:
-    needs: [package, linux, test]
+    needs: [package, linux, wasm, test]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 10

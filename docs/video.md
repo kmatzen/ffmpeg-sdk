@@ -39,10 +39,14 @@ read-only view suffices. Do not call one session concurrently.
 ## Seeking and timing
 
 `read()` returns a frame or None at EOF. `reader[n]` positions and consumes
-frame n. Slices yield a lazy sequence and move the same cursor. Backward
-seeks reopen the file and count decoded frames from the start. This costs
-linear time but handles B-frames and VFR. `build_index()` decodes separately
-once, retaining timestamps only. Negative indices and slices build this index.
+frame n. Slices yield a lazy sequence and move the same cursor. Without an index, backward
+seeks reopen the file and count decoded frames from the start. `build_index()` decodes separately
+once, retaining timestamps only. Pass a trusted local directory as
+`cache_dir` to reuse the index across opens. File identity, size, modification
+time and time base are checked before reuse. For strictly increasing timestamps
+the reader seeks to a preceding keyframe and verifies the target PTS before
+switching cursors. Failed landings and ambiguous timestamps fall back to
+sequential counting, which can take linear time. Negative indices and slices build this index.
 `seek_time(0.5, mode="nearest")` positions the next read relative to the first
 frame. Ties select the earliest frame. Exact mode requires a matching timestamp.
 Missing timestamps prevent time seeking. Frame timestamps are absolute rational
@@ -73,7 +77,9 @@ Linear arrays are RGB float32 in source primaries, with 1.0 at 100 nits by
 default. HLG assumes a 1000-nit display. `preview()` produces RGB8 sRGB with a
 Reinhard luminance curve. HDR10 output requires libx265 and uses BT.2020/D65
 mastering primaries, PQ and 10-bit 4:2:0. Set the mastering and content-light
-values for your material. Default FFV1 stores 8-bit BGR0 or 16-bit planar GBR
+values for your material. Use `frame.hdr_metadata` for decoded frame side data.
+Unspecified mastering fields remain None. Set `codec="libx264rgb"` for
+lossless 8-bit RGB H.264 with QP 0. Default FFV1 stores 8-bit BGR0 or 16-bit planar GBR
 for exact RGB round trips. This does not preserve the original compressed stream.
 
 ## Native consumers
@@ -84,3 +90,43 @@ library. Link the ffir_video target using add_subdirectory. See
 [c/test_video.cpp](../c/test_video.cpp) for padded input and retained output,
 [c/ffir_video.h](../c/ffir_video.h) for C ownership and error conventions, and
 [c/ffir_opencv.hpp](../c/ffir_opencv.hpp) for the optional OpenCV adapter.
+
+## Application processing after a graph
+
+Use a single video output with `process_frames`. The callback receives a
+writable RGB24 or BGR24 array in the writer's channel order. Each call
+finishes before the next frame is consumed. The output path in the job is
+unused. This bridge does not mux audio or insert Python into a serialized IR.
+
+```python
+job = ff.transcode("input.mp4", "unused.mp4", audio_codec=None, scale=(640, 360))
+with ff.VideoWriter("result.mkv", width=640, height=360, fps=25) as sink:
+    job.process_frames(sink, lambda bgr: bgr[:, ::-1])
+```
+
+## WebAssembly
+
+Activate Emscripten 4.0.10, put its upstream/bin directory on PATH and set
+`FFMPEG_SRC` to an unpacked FFmpeg 7.1 source directory. Run
+`bash wasm/build.sh` and `node wasm/test.mjs`. The build caches static
+libraries in build/wasm/deps. Use a fresh build directory if changing FFmpeg
+versions. The module has no network protocols. It decodes H.264, HEVC and
+FFV1 in MP4 or Matroska and writes FFV1 Matroska. See the
+[Node round-trip test](../wasm/test.mjs) for the writer.
+
+```js
+import init from "./build/wasm/video.mjs";
+const sdk = await init();
+sdk.FS.writeFile("/input.mp4", bytes);
+const reader = new sdk.VideoReader("/input.mp4");
+try {
+    const frame = reader.read();  // null at EOF, otherwise an owned RGB Uint8Array in frame.rgb
+    reader.seek(0);
+} finally {
+    reader.delete();
+    sdk.FS.unlink("/input.mp4");
+}
+```
+
+Keep the generated .wasm and .mjs together. This is a source build. The
+Python wheel does not distribute FFmpeg binaries.

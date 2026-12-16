@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import ctypes as ct
+import json
+import hashlib
+import tempfile
+from bisect import bisect_left
 from fractions import Fraction
 import os
 from pathlib import Path
 import weakref
 
 from . import color as colors
-from ._video import Handle, Info, check, library
+from ._video import HDRInfo, Handle, Info, check, library
 
 _FORMATS = {"rgb24": "u1", "bgr24": "u1", "rgb48le": "<u2", "bgr48le": "<u2"}
 
@@ -38,6 +42,20 @@ class Frame:
         self.color = override or self.source_color
         self.format = library().frame_format(handle).decode()
 
+    @property
+    def hdr_metadata(self):
+        """Decoded frame side data. Missing mastering fields remain None."""
+        info = HDRInfo()
+        if not check(library().frame_hdr(self._handle, ct.byref(info))):
+            return None
+        return colors.HDR10Metadata(
+            peak=info.peak if info.has_luminance else None,
+            minimum=info.minimum if info.has_luminance else None,
+            max_cll=info.max_cll if info.has_light else None,
+            max_fall=info.max_fall if info.has_light else None,
+            xy=tuple(info.xy) if info.has_primaries else None,
+        )
+
     def numpy(self, format="bgr24", *, copy=False):
         """Packed code values, without a transfer function or gamut change."""
         import numpy as np
@@ -55,16 +73,17 @@ class Frame:
         stride = ct.c_int()
         address = native.frame_plane(handle, 0, ct.byref(stride))
         dtype = np.dtype(_FORMATS[format])
-        row = self.width * 3 * dtype.itemsize
+        width, height = self._info.width, self._info.height
+        row = width * 3 * dtype.itemsize
         if not address or abs(stride.value) < row:
             native.frame_release(handle)
             raise RuntimeError("Invalid native plane")
-        offset = max(0, -stride.value * (self.height - 1))
-        size = abs(stride.value) * (self.height - 1) + row
+        offset = max(0, -stride.value * (height - 1))
+        size = abs(stride.value) * (height - 1) + row
         buf = (ct.c_uint8 * size).from_address(address - offset)
         weakref.finalize(buf, native.frame_release, handle)
         array = np.ndarray(
-            (self.height, self.width, 3),
+            (height, width, 3),
             dtype=dtype,
             buffer=buf,
             offset=offset,
@@ -131,6 +150,21 @@ class VideoReader:
         self.color = color or colors.ColorSpec._from_info(info)
         self.position = 0
         self._index = None
+        self._time_base = Fraction(info.tb_num, info.tb_den)
+        self._ordered = False
+        self._identity = self._source_id()
+
+    def _source_id(self):
+        stat = self._path.stat()
+        return [
+            str(self._path),
+            stat.st_dev,
+            stat.st_ino,
+            stat.st_size,
+            stat.st_mtime_ns,
+            stat.st_ctime_ns,
+            str(self._time_base),
+        ]
 
     def __enter__(self):
         if not self._close.alive:
@@ -155,11 +189,47 @@ class VideoReader:
     def __iter__(self):
         return iter(self.read, None)
 
-    def build_index(self):
-        """Presentation timestamps as exact fractions. Does not move this cursor."""
+    def build_index(self, *, cache_dir=None):
+        """Index presentation timestamps without moving the live reader."""
+        if not self._close.alive:
+            raise ValueError("Reader closed")
+        if self._source_id() != self._identity:
+            raise OSError("Source changed since opening")
+        cache = None
+        if cache_dir is not None:
+            directory = Path(cache_dir)
+            directory.mkdir(parents=True, exist_ok=True)
+            key = hashlib.sha256(os.fsencode(self._path)).hexdigest()
+            cache = directory / f"ffir-index-v1-{key}.json"
+            if self._index is None and cache.is_file():
+                try:
+                    identity, pts = json.loads(cache.read_bytes())
+                    if (
+                        identity == self._identity
+                        and isinstance(pts, list)
+                        and all(
+                            x is None or (type(x) is int and -(1 << 63) < x < (1 << 63))
+                            for x in pts
+                        )
+                    ):
+                        self._index = tuple(None if x is None else x * self._time_base for x in pts)
+                except (ValueError, TypeError):
+                    pass  # Incomplete or invalid cache. Rebuild from media.
         if self._index is None:
             with VideoReader(self._path) as scan:
                 self._index = tuple(frame.timestamp for frame in scan)
+            if self._source_id() != self._identity:
+                self._index = None
+                raise OSError("Source changed during index construction")
+            if cache is not None:
+                pts = [None if t is None else int(t / self._time_base) for t in self._index]
+                with tempfile.TemporaryDirectory(dir=cache.parent) as tmp:
+                    output = Path(tmp) / "index.json"
+                    output.write_text(json.dumps([self._identity, pts]))
+                    os.replace(output, cache)
+        self._ordered = None not in self._index and all(
+            a < b for a, b in zip(self._index, self._index[1:])
+        )
         return self._index
 
     def seek_frame(self, index):
@@ -167,8 +237,15 @@ class VideoReader:
             raise ValueError("Reader closed")
         if not isinstance(index, int) or not 0 <= index < 2**63:
             raise IndexError(index)
+        if self._source_id() != self._identity:
+            raise OSError("Source changed since opening")
         if self._index is not None and index >= len(self._index):
             raise IndexError(index)
+        if self._ordered and (index < self.position or index - self.position > 32):
+            pts = int(self._index[index] / self._time_base)
+            if library().reader_seek_indexed(self._handle, index, pts) == 0:
+                self.position = index
+                return
         rc = library().reader_seek_frame(self._handle, index)
         if rc < 0:
             # Recover a known cursor after a scan that reached EOF.
@@ -184,7 +261,15 @@ class VideoReader:
         if not times or None in times:
             raise ValueError("Time seeking requires presentation timestamps")
         target = times[0] + Fraction(str(seconds))
-        if mode == "nearest":
+        if self._ordered and mode in ("nearest", "exact"):
+            right = bisect_left(times, target)
+            if mode == "exact" and (right == len(times) or times[right] != target):
+                raise ValueError("Timestamp absent from index")
+            index = min(
+                range(max(0, right - 1), min(len(times), right + 1)),
+                key=lambda n: abs(times[n] - target),
+            )
+        elif mode == "nearest":
             index = min(range(len(times)), key=lambda n: abs(times[n] - target))
         elif mode == "exact":
             index = times.index(target)
@@ -240,13 +325,17 @@ class VideoWriter:
             ):
                 raise ValueError("HDR10 requires libx265, 16-bit input and BT.2020 PQ Main10")
             color, pixel_format = colors.BT2020_PQ, "yuv420p10le"
+        if codec == "libx264rgb":
+            if not format.endswith("24") or pixel_format not in (None, format):
+                raise ValueError("Lossless libx264rgb requires matching RGB24 or BGR24")
+            pixel_format = format
         if codec == "ffv1" and pixel_format is None:
             pixel_format = "bgr0" if format.endswith("24") else "gbrp16le"
         pixel_format = pixel_format or "yuv420p"
         if pixel_format.startswith("yuv420") and (width % 2 or height % 2):
             raise ValueError("4:2:0 requires even dimensions")
         self.color = color or (
-            colors.SRGB if pixel_format in ("bgr0", "gbrp16le") else colors.BT709
+            colors.SRGB if pixel_format in ("bgr0", "gbrp16le", "bgr24", "rgb24") else colors.BT709
         )
         self.width, self.height, self.fps = width, height, rate
         self.format = format

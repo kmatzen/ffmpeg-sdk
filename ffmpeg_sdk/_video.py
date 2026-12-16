@@ -22,6 +22,19 @@ class Info(ct.Structure):
     ] + [("pts", ct.c_int64), ("duration", ct.c_int64)]
 
 
+class HDRInfo(ct.Structure):
+    _fields_ = [
+        ("xy", ct.c_double * 8),
+        ("peak", ct.c_double),
+        ("minimum", ct.c_double),
+        ("max_cll", ct.c_uint),
+        ("max_fall", ct.c_uint),
+        ("has_primaries", ct.c_int),
+        ("has_luminance", ct.c_int),
+        ("has_light", ct.c_int),
+    ]
+
+
 Handle = ct.c_void_p
 
 
@@ -83,9 +96,11 @@ def library():
     bind("reader_open", number, out, string, info)
     bind("reader_read", number, ptr, out, info)
     bind("reader_seek_frame", number, ptr, ct.c_int64)
+    bind("reader_seek_indexed", number, ptr, ct.c_int64, ct.c_int64)
     bind("reader_close", None, ptr)
     bind("frame_retain", ptr, ptr)
     bind("frame_release", None, ptr)
+    bind("frame_hdr", number, ptr, ct.POINTER(HDRInfo))
     bind("frame_format", string, ptr)
     bind("frame_plane", ptr, ptr, number, ct.POINTER(number))
     bind("frame_convert", number, ptr, string, number, number, out)

@@ -345,6 +345,30 @@ class Pipeline:
             raise RunError(receipt)
         return receipt
 
+    def process_frames(self, writer, transform=None, *, max_frames: int = 0) -> int:
+        """Send one graph's RGB24 output through a synchronous array transform.
+
+        Arrays passed to the callback use the writer's packed channel order.
+        The caller owns the writer. Close the graph even on callback failure.
+        """
+        import numpy as np
+        if writer.format not in ("rgb24", "bgr24"):
+            raise ValueError("Pipeline frames require an RGB24 or BGR24 writer")
+        if len(self._ir.get("outputs", [])) != 1:
+            raise ValueError("Frame processing requires a single output")
+        count = 0
+        frames = self.iter_frames(max_frames=max_frames)
+        try:
+            for width, height, data in frames:
+                image = np.frombuffer(data, dtype=np.uint8).reshape(height, width, 3)
+                if writer.format == "bgr24":
+                    image = image[:, :, ::-1]
+                writer.write(transform(image.copy()) if transform is not None else image)
+                count += 1
+        finally:
+            frames.close()
+        return count
+
     def iter_frames(self, *, max_frames: int = 0) -> Iterator[tuple[int, int, bytes]]:
         """Stream decoded/filtered RGB24 video frames `(width, height, rgb_bytes)` via the C `libav*` worker.
 

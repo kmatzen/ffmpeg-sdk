@@ -54,20 +54,29 @@ LINEAR_SRGB = ColorSpec("rgb", "full", "bt709", "linear")
 class HDR10Metadata:
     """BT.2020 mastering display with D65 white. Luminances in cd/m²."""
 
-    peak: int = 1000
-    minimum: float = 0.005
-    max_cll: int = 1000
-    max_fall: int = 400
+    peak: float | None = 1000
+    minimum: float | None = 0.005
+    max_cll: int | None = 1000
+    max_fall: int | None = 400
+    xy: tuple[float, ...] | None = (0.708, 0.292, 0.170, 0.797, 0.131, 0.046, 0.3127, 0.3290)
 
     def _params(self):
+        if None in (self.peak, self.minimum, self.max_cll, self.max_fall, self.xy):
+            raise ValueError("Incomplete mastering or content-light metadata")
+        if len(self.xy) != 8 or not all(0 <= x <= 1 for x in self.xy):
+            raise ValueError("Expected red, green, blue and white xy chromaticities")
+
+        def pair(i):
+            return f"({round(self.xy[i] * 50000)},{round(self.xy[i + 1] * 50000)})"
+
         if not (
             0 <= self.minimum < self.peak <= 10000 and 0 <= self.max_fall <= self.max_cll <= 65535
         ):
             raise ValueError("Invalid HDR10 luminance")
         return (
             "hdr10=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:"
-            "colormatrix=bt2020nc:master-display=G(8500,39850)B(6550,2300)"
-            f"R(35400,14600)WP(15635,16450)L({round(self.peak * 10000)},"
+            f"colormatrix=bt2020nc:master-display=G{pair(2)}B{pair(4)}"
+            f"R{pair(0)}WP{pair(6)}L({round(self.peak * 10000)},"
             f"{round(self.minimum * 10000)}):max-cll={int(self.max_cll)},{int(self.max_fall)}"
         ).encode()
 
