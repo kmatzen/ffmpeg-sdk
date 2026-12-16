@@ -37,7 +37,7 @@ jobs:
           test -f "dist/ffmpeg_sdk-${GITHUB_REF_NAME#v}-py3-none-any.whl"
       - name: Checksum distributions
         working-directory: dist
-        run: sha256sum *.whl *.tar.gz > SHA256SUMS
+        run: sha256sum ./*.whl ./*.tar.gz > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: distributions
@@ -136,4 +136,4 @@ jobs:
         run: |
           sha256sum --check SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
-            *.whl *.tar.gz SHA256SUMS
+            ./*.whl ./*.tar.gz SHA256SUMS
