@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 #include "ffir_internal.h"
 
 #include <ctype.h>

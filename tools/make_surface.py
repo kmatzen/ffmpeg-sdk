@@ -71,6 +71,7 @@ for _p in (
     "data",
     "gopher",
     "gophers",
+    "hls",  # FFmpeg 7 exposes the wrapper without a private option class.
     "httpproxy",
     "md5",
     "mmsh",

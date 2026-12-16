@@ -506,8 +506,19 @@ def check_record(rec: dict) -> dict:
     if not p["runnable"]:
         return {"id": rec["id"], "verdict": "skipped", "reason": p["reason"], "gaps": len(gaps)}
     mapping = p["mapping"]
+    if rec["id"] == "rate-push":
+        # Keep multicast in the IR round-trip, but capture the paced MPEG-TS
+        # bytes locally so the comparison needs no multicast route.
+        # The two-second fixture keeps -re from pacing two 75-second runs.
+        mapping = {**mapping, "in.mp4": str(BUILD / "a.mp4"), "udp://239.0.0.1:5000": "pipe:1"}
     typed = rewrite(argv, mapping)
     built = rewrite(compiled, mapping)
+    if rec["id"] in {"stream-loop", "amix-two-sources"}:
+        # The copied video can outrun the two-second audio fixture by a
+        # scheduler-dependent number of packets. Bound both fixture runs at
+        # the audio endpoint, leaving the original round-trip argv intact.
+        for args in (typed, built):
+            args[-1:-1] = ["-t", "2"]
     out = {
         "id": rec["id"],
         "gaps": len(gaps),
