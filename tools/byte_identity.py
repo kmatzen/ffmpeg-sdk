@@ -506,6 +506,11 @@ def check_record(rec: dict) -> dict:
     if not p["runnable"]:
         return {"id": rec["id"], "verdict": "skipped", "reason": p["reason"], "gaps": len(gaps)}
     mapping = p["mapping"]
+    if rec["id"] == "rate-push":
+        # Keep multicast in the IR round-trip, but capture the paced MPEG-TS
+        # bytes locally so the comparison needs no multicast route.
+        # The two-second fixture keeps -re from pacing two 75-second runs.
+        mapping = {**mapping, "in.mp4": str(BUILD / "a.mp4"), "udp://239.0.0.1:5000": "pipe:1"}
     typed = rewrite(argv, mapping)
     built = rewrite(compiled, mapping)
     out = {
