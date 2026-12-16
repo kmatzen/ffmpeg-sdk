@@ -1,6 +1,7 @@
 """Conformance tests for retained video frames and persistent sessions."""
 
 import gc
+import itertools
 import subprocess
 import sys
 from fractions import Fraction
@@ -126,7 +127,7 @@ def test_hdr10_tags_and_flush(tmp_path):
 
 
 def test_streaming_worker_can_be_closed_early(monkeypatch):
-    import ffmpeg_sdk.pipeline as pipeline
+    from ffmpeg_sdk import pipeline
 
     # A worker that cannot exit until the consumer closes proves incremental delivery.
     script = (
@@ -177,7 +178,7 @@ def test_indexed_vfr_b_frames_nonzero_origin(tmp_path):
     with ff.VideoReader(path) as reader:
         times = reader.build_index()
         assert times[0] > 0
-        assert len(set(b - a for a, b in zip(times, times[1:]))) > 1
+        assert len({b - a for a, b in itertools.pairwise(times)}) > 1
         expected = [frame.numpy(copy=True) for frame in reader]
         for i in [1, 60, 8, 0, 44, 17]:
             reader.seek_time(times[i] - times[0], mode="exact")

@@ -3,17 +3,17 @@
 from __future__ import annotations
 
 import ctypes as ct
-import json
 import hashlib
+import json
+import os
 import tempfile
+import weakref
 from bisect import bisect_left
 from fractions import Fraction
-import os
 from pathlib import Path
-import weakref
 
 from . import color as colors
-from ._video import HDRInfo, Handle, Info, check, library
+from ._video import Handle, HDRInfo, Info, check, library
 
 _FORMATS = {"rgb24": "u1", "bgr24": "u1", "rgb48le": "<u2", "bgr48le": "<u2"}
 
@@ -145,6 +145,8 @@ class VideoReader:
         info = Info()
         check(native.reader_open(ct.byref(self._handle), _path(path), ct.byref(info)))
         self._close = weakref.finalize(self, native.reader_close, self._handle)
+        self.codec = native.reader_codec(self._handle).decode()
+        self.pixel_format = (native.reader_format(self._handle) or b"unknown").decode()
         self.width, self.height = info.width, info.height
         self.fps = Fraction(info.fps_num, info.fps_den) if info.fps_num and info.fps_den else None
         self.color = color or colors.ColorSpec._from_info(info)
@@ -195,7 +197,10 @@ class VideoReader:
             raise ValueError("Reader closed")
         if self._source_id() != self._identity:
             raise OSError("Source changed since opening")
+        if self._index is not None and cache_dir is None:
+            return self._index
         cache = None
+        loaded = False
         if cache_dir is not None:
             directory = Path(cache_dir)
             directory.mkdir(parents=True, exist_ok=True)
@@ -213,6 +218,7 @@ class VideoReader:
                         )
                     ):
                         self._index = tuple(None if x is None else x * self._time_base for x in pts)
+                        loaded = True
                 except (ValueError, TypeError):
                     pass  # Incomplete or invalid cache. Rebuild from media.
         if self._index is None:
@@ -221,12 +227,12 @@ class VideoReader:
             if self._source_id() != self._identity:
                 self._index = None
                 raise OSError("Source changed during index construction")
-            if cache is not None:
-                pts = [None if t is None else int(t / self._time_base) for t in self._index]
-                with tempfile.TemporaryDirectory(dir=cache.parent) as tmp:
-                    output = Path(tmp) / "index.json"
-                    output.write_text(json.dumps([self._identity, pts]))
-                    os.replace(output, cache)
+        if cache is not None and not loaded:
+            pts = [None if t is None else int(t / self._time_base) for t in self._index]
+            with tempfile.TemporaryDirectory(dir=cache.parent) as tmp:
+                output = Path(tmp) / "index.json"
+                output.write_text(json.dumps([self._identity, pts]))
+                os.replace(output, cache)
         self._ordered = None not in self._index and all(
             a < b for a, b in zip(self._index, self._index[1:])
         )
@@ -258,7 +264,7 @@ class VideoReader:
 
     def seek_time(self, seconds, *, mode="nearest"):
         times = self.build_index()
-        if not times or None in times:
+        if not times or (not self._ordered and None in times):
             raise ValueError("Time seeking requires presentation timestamps")
         target = times[0] + Fraction(str(seconds))
         if self._ordered and mode in ("nearest", "exact"):

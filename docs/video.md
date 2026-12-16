@@ -130,3 +130,26 @@ try {
 
 Keep the generated .wasm and .mjs together. This is a source build. The
 Python wheel does not distribute FFmpeg binaries.
+
+## Framewright compatibility example
+
+The [example adapter](../examples/framewright_compat/framewright.py) translates
+Framewright-style open/read/write calls, BGR channel order, mutable HDR metadata
+and boolean status conventions to the SDK. It is not installed by the wheel.
+It currently supports a subset of codec options and video-only local files.
+It does not change the upstream library.
+
+Linux CI checks out [Framewright at 2a623f1](https://github.com/kmatzen/framewright/tree/2a623f10ecf72f48f8aee8fde4cd66eb0271f498)
+and runs its unmodified Python binding tests against this example. To reproduce
+with a trusted checkout, install NumPy and pytest and use an FFmpeg build with
+libx264, libx265 and zscale.
+
+```sh
+bash tools/check_framewright.sh ../framewright
+FRAMEWRIGHT_ASSETS=../framewright/test_assets python -m pytest -q tests/test_video.py
+```
+
+The second command also checks the five upstream color patches. Set
+`-DFFIR_TEST_OPENCV=ON` when configuring CMake to exercise OpenCV Core with
+a non-contiguous ROI. The C++ helper copies into OpenCV-owned storage, while
+the C++ frame API exposes retained planes for applications managing lifetimes.

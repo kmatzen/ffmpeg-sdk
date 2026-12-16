@@ -26,6 +26,8 @@ int ffir_reader_seek_frame(ffir_reader *, int64_t index);
 /* Fast path for a known unique presentation timestamp from the same stream.
  * On failure the original cursor is unchanged. */
 int ffir_reader_seek_indexed(ffir_reader *, int64_t index, int64_t pts);
+const char *ffir_reader_codec(const ffir_reader *);
+const char *ffir_reader_format(const ffir_reader *);
 void ffir_reader_close(ffir_reader *);
 ffir_frame *ffir_frame_retain(const ffir_frame *);
 void ffir_frame_release(ffir_frame *);

@@ -14,7 +14,7 @@ mean a milestone has shipped. See [session examples and limitations](docs/video.
 | 0.3 · Timing and color | Presentation-order decoding, exact frame access, optional persistent timestamp index, verified keyframe seeks, nearest and exact time selection, packed 8/16-bit output, matrix and range overrides | Benchmark long-GOP seeking, expose full chroma and color provenance, and verify changes midstream |
 | 0.4 · HDR and precision | RGB FFV1 and lossless libx264rgb, PQ and HLG decoding to linear light, sRGB preview, HEVC Main10 PQ output with static mastering and content-light metadata readback | Add alternative tone curves, dynamic metadata diagnostics, reference charts and dithering |
 | 0.5 · Application processing | Synchronous reader and pipeline transforms with writer backpressure | Add named external source, transform and sink nodes to the IR and .ff language. Bind callbacks separately at execution. Test cancellation, audio synchronization and bounded queues across branches |
-| 0.6 · Bindings | CMake library, C++ RAII API, optional OpenCV adapter, WASM memory filesystem, Node FFV1 smoke test | Run Framewright's own compatibility suite against an SDK-backed implementation, ship Node and browser packages, and test in browsers |
+| 0.6 · Bindings | CMake library, C++ RAII API, OpenCV Core adapter, upstream Python binding conformance example, WASM memory filesystem, Node FFV1 smoke test | Run the upstream C++ suite against a native adapter, ship Node and browser packages, and automate browser tests |
 | 0.7 · Devices | CPU DLPack export with an isolated mutable allocation | Device negotiation, hardware-backed frames, explicit transfers, synchronization and GPU DLPack lifetime tests on real hardware |
 
 ## Release gates

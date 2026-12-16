@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import ctypes as ct
-from functools import lru_cache
 import hashlib
 import os
-from pathlib import Path
 import shlex
 import subprocess
 import sys
 import tempfile
+from functools import lru_cache
+from pathlib import Path
 
 from ._engine import C_DIR, _state_root
 
@@ -18,7 +18,18 @@ from ._engine import C_DIR, _state_root
 class Info(ct.Structure):
     _fields_ = [
         (name, ct.c_int)
-        for name in "width height fps_num fps_den tb_num tb_den matrix range primaries transfer".split()
+        for name in [
+            "width",
+            "height",
+            "fps_num",
+            "fps_den",
+            "tb_num",
+            "tb_den",
+            "matrix",
+            "range",
+            "primaries",
+            "transfer",
+        ]
     ] + [("pts", ct.c_int64), ("duration", ct.c_int64)]
 
 
@@ -97,6 +108,8 @@ def library():
     bind("reader_read", number, ptr, out, info)
     bind("reader_seek_frame", number, ptr, ct.c_int64)
     bind("reader_seek_indexed", number, ptr, ct.c_int64, ct.c_int64)
+    bind("reader_codec", string, ptr)
+    bind("reader_format", string, ptr)
     bind("reader_close", None, ptr)
     bind("frame_retain", ptr, ptr)
     bind("frame_release", None, ptr)

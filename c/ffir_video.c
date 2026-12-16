@@ -24,6 +24,14 @@ struct ffir_reader {
 
 void ffir_video_error(int code, char *message, size_t size) { av_strerror(code, message, size); }
 
+const char *ffir_reader_codec(const ffir_reader *r) {
+    return r ? avcodec_get_name(r->dec->codec_id) : NULL;
+}
+
+const char *ffir_reader_format(const ffir_reader *r) {
+    return r ? av_get_pix_fmt_name(r->dec->pix_fmt) : NULL;
+}
+
 void ffir_reader_close(ffir_reader *r) {
     if (!r)
         return;
