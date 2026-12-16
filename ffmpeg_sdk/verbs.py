@@ -25,7 +25,7 @@ def _base_ir(
         "ir_version": "1.0.0",
         "generator": {
             "name": "ffmpeg-sdk",
-            "version": "0.1.0",
+            "version": "0.2.0",
             "source": source,
         },
         "inputs": inputs,

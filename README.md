@@ -375,7 +375,7 @@ fixtures before verification. The byte-identity baseline stays fixed.
 New unclassified FFmpeg options require review in `tools/make_ledger.py`.
 
 To release, merge the version change in `pyproject.toml`, then tag that commit
-with the matching stable version (for example, `v0.1.0`) and push the tag.
+with the matching stable version (for example, `v0.2.0`) and push the tag.
 After all jobs pass, the release job verifies the checksums and publishes
 the tested distributions and `SHA256SUMS` to GitHub Releases. Only this job
 requests write access. Manual runs never publish. No PyPI credentials are used.
