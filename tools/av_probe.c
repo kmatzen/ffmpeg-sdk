@@ -290,6 +290,10 @@ static void dump_classes(void)
             fclose(f);
         fprintf(stderr, "av_probe: protocol tables %d, without a class %d\n", have, missing);
     }
+#if LIBSWSCALE_VERSION_MAJOR < 9
+    /* FFmpeg 7 keeps struct SwsContext opaque. */
+    dump_class("class", "SwsContext", sws_get_class(), 0);
+#else
     SwsContext *sws = sws_getContext(1, 1, AV_PIX_FMT_RGB24, 1, 1,
                                      AV_PIX_FMT_RGB24, SWS_BILINEAR,
                                      NULL, NULL, NULL);
@@ -299,6 +303,7 @@ static void dump_classes(void)
     } else {
         fprintf(stderr, "av_probe: sws context allocation failed\n");
     }
+#endif
     /* A device's options are an AVInputFormat's priv_class, so dump_formats()
      * already covers avfoundation, x11grab and the rest. */
 }
@@ -662,6 +667,9 @@ int main(int argc, char **argv)
            swscale_version());
     dump_codecs();
     dump_filters();
+#if LIBAVDEVICE_VERSION_MAJOR < 62
+    avdevice_register_all();
+#endif
     dump_formats();
     dump_classes();
     return 0;

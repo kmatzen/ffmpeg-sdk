@@ -355,3 +355,25 @@ ledger/                    Machine-readable CLI completeness ledger (rendered in
 surface/                   Summary manifest of probed libav* options (rendered in surface/SURFACE.md)
 tests/                     Pytest suite: gates (test_gates.py), SDK (test_sdk.py), graphs (test_graph.py), DSL (test_dsl.py)
 ```
+
+## CI and releases
+
+GitHub Actions runs on pull requests, pushes to `main`, version tags and manual
+dispatches. The package job builds the wheel from the source distribution,
+checks metadata and uploads both files with SHA-256 checksums. The Linux job
+tests the C library and selected Python suites on Debian 13. The macOS jobs
+run all 17 gates on Python 3.10 and 3.14 with Homebrew FFmpeg, including
+the VideoToolbox corpus case. Both platforms test the wheel outside the checkout.
+
+For a local macOS run, install Homebrew FFmpeg and pkgconf, then install
+`uv`, `pytest` and `jsonschema` in your Python environment. Run
+`bash .github/verify.sh` **in a disposable checkout**. When FFmpeg differs
+from the recorded build, the script regenerates the ledger, surface and runtime
+fixtures before verification. The byte-identity baseline stays fixed.
+New unclassified FFmpeg options require review in `tools/make_ledger.py`.
+
+To release, merge the version change in `pyproject.toml`, then tag that commit
+with the matching stable version (for example, `v0.1.0`) and push the tag.
+After all jobs pass, the release job verifies the checksums and publishes
+the tested distributions and `SHA256SUMS` to GitHub Releases. Only this job
+requests write access. Manual runs never publish. No PyPI credentials are used.
