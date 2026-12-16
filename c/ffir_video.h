@@ -17,6 +17,18 @@ typedef struct {
     int64_t pts, duration;                  /* INT64_MIN means missing PTS */
 } ffir_video_info;
 
+/* Additive inspection API. Names refer to static libav strings. Chroma
+ * factors are luma samples per chroma sample (0 for RGB or monochrome). */
+typedef struct {
+    const char *format, *matrix, *range, *primaries, *transfer, *chroma_location;
+    int bit_depth, chroma_width_factor, chroma_height_factor, rgb;
+    int matrix_code, range_code, primaries_code, transfer_code, chroma_location_code;
+} ffir_signal;
+int ffir_reader_signal(const ffir_reader *, ffir_signal *);
+int ffir_frame_signal(const ffir_frame *, ffir_signal *);
+/* Advance like read(), but do not retain pixels. Returns 1, 0 (EOF), or a negative error. */
+int ffir_reader_next_pts(ffir_reader *, int64_t *pts);
+
 void ffir_video_error(int code, char *message, size_t size);
 int ffir_reader_open(ffir_reader **out, const char *path, ffir_video_info *info);
 /* 1 = frame, 0 = EOF. The caller owns the returned reference. */

@@ -66,6 +66,64 @@ frame. Ties select the earliest frame. Exact mode requires a matching timestamp.
 Missing timestamps prevent time seeking. Frame timestamps are absolute rational
 seconds in the stream time base. Use `fractions.Fraction` for exact values.
 
+Index construction decodes timestamps without retaining the pixels. After a
+seek, `reader.last_seek_indexed` indicates whether the native reader verified
+the indexed timestamp. Short forward jumps can still decode sequentially.
+
+### Reproduce the long-GOP benchmark
+
+From the checkout, run `python -m benchmarks.seek` with libx264 available.
+The benchmark creates a 900-frame 320×180 H.264 clip with B-frames and a
+120-frame keyframe interval. It requests 24 frames in the same seeded random
+order on both paths. Every read must match the timestamp and SHA-256 of the
+sequentially decoded RGB pixels. Timing covers positioning and reading, with
+hashing, conversion and index preparation outside the timed reads.
+
+| Measurement | Linux x86-64, FFmpeg 7.1.5 |
+| --- | ---: |
+| Build index and save to disk | 160 ms |
+| Load cached index | 2.5 ms |
+| Read 24 targets without an index | 1,019 ms |
+| Read 24 targets with an index | 243 ms |
+
+These numbers are one local run. Storage, codecs and access patterns change
+the result. CI checks correctness and reports timings without a speed cutoff.
+Use `--frames`, `--gop` and `--requests` to change the workload.
+
+## Inspect changes during decoding
+
+`reader.signal` snapshots the stream parameters reported by FFmpeg at open.
+`frame.signal` captures the decoded picture's tags even after a seek or close.
+Stream probing can derive metadata from the bitstream, so stream values are
+not guaranteed to come from the container. FFmpeg may propagate tags from
+the stream to frames. The SDK cannot distinguish inherited tags from those
+that appeared in a specific packet.
+
+```python
+with ff.VideoReader("input.mp4") as reader:
+    previous = None
+    for frame in reader:
+        current = (frame.width, frame.height, frame.signal)
+        if current != previous:
+            print(frame.index, frame.timestamp, current, frame.color_provenance)
+            previous = current
+```
+
+`Signal` preserves FFmpeg names and numeric codes for the matrix, range,
+primaries, transfer and chroma location, including values outside the smaller
+`ColorSpec` vocabulary. The first component's bit depth and horizontal and
+vertical chroma factors describe the decoded format. Factors (2, 2) mean
+4:2:0, (2, 1) mean 4:2:2, and (0, 0) indicate no separate chroma planes.
+Chroma location is reported for inspection. Conversion uses swscale's
+resampling defaults.
+
+`frame.color_provenance` maps each color setting to a value and its origin.
+Origins include `frame`, `override`, `pixel_format`, `height`, `default`,
+`swscale_default` and `unresolved`. Unsupported matrix coefficients use the
+swscale default. Check the original tags before color-critical work.
+The native API exposes `ffir_reader_signal` and `ffir_frame_signal`, C++ uses
+`signal()`, and JavaScript returns decoded fields in `frame.sourceSignal`.
+
 ## Color and HDR
 
 Packed arrays default to rgb24. Other supported formats are bgr24, rgb48le and bgr48le. `frame.source_color`

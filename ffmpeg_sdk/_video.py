@@ -33,6 +33,26 @@ class Info(ct.Structure):
     ] + [("pts", ct.c_int64), ("duration", ct.c_int64)]
 
 
+class Signal(ct.Structure):
+    _fields_ = [
+        ("format", ct.c_char_p),
+        ("matrix", ct.c_char_p),
+        ("range", ct.c_char_p),
+        ("primaries", ct.c_char_p),
+        ("transfer", ct.c_char_p),
+        ("chroma_location", ct.c_char_p),
+        ("bit_depth", ct.c_int),
+        ("chroma_width_factor", ct.c_int),
+        ("chroma_height_factor", ct.c_int),
+        ("rgb", ct.c_int),
+        ("matrix_code", ct.c_int),
+        ("range_code", ct.c_int),
+        ("primaries_code", ct.c_int),
+        ("transfer_code", ct.c_int),
+        ("chroma_location_code", ct.c_int),
+    ]
+
+
 class HDRInfo(ct.Structure):
     _fields_ = [
         ("xy", ct.c_double * 8),
@@ -57,6 +77,7 @@ def _compile():
     digest = hashlib.sha256(
         source.read_bytes()
         + source.with_suffix(".h").read_bytes()
+        + (C_DIR / "ffir_scale.h").read_bytes()
         + flags.encode()
         + versions
         + os.uname().machine.encode()
@@ -105,6 +126,9 @@ def library():
 
     bind("video_error", None, number, string, ct.c_size_t)
     bind("reader_open", number, out, string, info)
+    bind("reader_signal", number, ptr, ct.POINTER(Signal))
+    bind("frame_signal", number, ptr, ct.POINTER(Signal))
+    bind("reader_next_pts", number, ptr, ct.POINTER(ct.c_int64))
     bind("reader_read", number, ptr, out, info)
     bind("reader_seek_frame", number, ptr, ct.c_int64)
     bind("reader_seek_indexed", number, ptr, ct.c_int64, ct.c_int64)

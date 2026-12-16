@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "ffir_internal.h"
+#include "ffir_scale.h"
 
 #include <errno.h>
 #include <math.h>
@@ -316,22 +317,23 @@ static int emit_frame_cb(out_stream_t *ost, AVFrame *frame, AVRational tb,
         v.width = frame->width;
         v.height = frame->height;
         if (opts->video_rgb24 && frame->format != AV_PIX_FMT_RGB24) {
-            if (!ost->rgb_sws || !ost->rgb_frame || ost->rgb_frame->width != frame->width ||
+            if (!ost->rgb_frame || ost->rgb_frame->width != frame->width ||
                 ost->rgb_frame->height != frame->height) {
-                sws_freeContext(ost->rgb_sws);
                 av_frame_free(&ost->rgb_frame);
-                ost->rgb_sws = sws_getContext(frame->width, frame->height,
-                                              (enum AVPixelFormat)frame->format,
-                                              frame->width, frame->height, AV_PIX_FMT_RGB24,
-                                              SWS_BILINEAR, NULL, NULL, NULL);
                 ost->rgb_frame = av_frame_alloc();
+                if (!ost->rgb_frame)
+                    return AVERROR(ENOMEM);
                 ost->rgb_frame->format = AV_PIX_FMT_RGB24;
                 ost->rgb_frame->width = frame->width;
                 ost->rgb_frame->height = frame->height;
-                av_frame_get_buffer(ost->rgb_frame, 1);
+                int rc = av_frame_get_buffer(ost->rgb_frame, 1);
+                if (rc < 0)
+                    return rc;
             }
-            sws_scale(ost->rgb_sws, (const uint8_t *const *)frame->data, frame->linesize,
-                      0, frame->height, ost->rgb_frame->data, ost->rgb_frame->linesize);
+            int rc = ffir_scale_packed(&ost->rgb_sws, frame, ost->rgb_frame,
+                                       AVCOL_SPC_UNSPECIFIED, AVCOL_RANGE_UNSPECIFIED);
+            if (rc < 0)
+                return rc;
             v.pix_fmt = AV_PIX_FMT_RGB24;
             for (int i = 0; i < 4; i++) {
                 v.data[i] = ost->rgb_frame->data[i];
@@ -355,7 +357,7 @@ static int emit_frame_cb(out_stream_t *ost, AVFrame *frame, AVRational tb,
             v.linesize[i] = frame->linesize[i];
         }
     }
-    return opts->on_frame(&v, opts->userdata);
+    return opts->on_frame(&v, opts->userdata) ? AVERROR_EXIT : 0;
 }
 
 static int encode_and_mux(out_state_t *os, out_stream_t *ost, AVFrame *frame,
@@ -365,8 +367,9 @@ static int encode_and_mux(out_state_t *os, out_stream_t *ost, AVFrame *frame,
     if (frame) {
         if (ost->max_frames > 0 && ost->frames_sent >= ost->max_frames)
             return 0;
-        if (emit_frame_cb(ost, frame, frame_tb, opts) != 0)
-            return AVERROR_EXIT;
+        int callback_rc = emit_frame_cb(ost, frame, frame_tb, opts);
+        if (callback_rc < 0)
+            return callback_rc;
         if (os->skip_mux || !ost->enc) {
             ost->frames_sent++;
             (*total_frames)++;
@@ -1211,6 +1214,7 @@ ffir_receipt ffir_run_libav(const ffir_pipeline *p, const ffir_run_opts *opts)
                 continue;
             ret = av_read_frame(is->fmt, pkt);
             if (ret == AVERROR_EOF) {
+                ret = 0; /* Demux EOF is normal, even if no decoder has delayed frames. */
                 is->eof = 1;
                 active_ins--;
                 for (int si = 0; si < is->n_dec; si++) {

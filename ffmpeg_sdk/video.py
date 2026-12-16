@@ -10,10 +10,11 @@ import tempfile
 import weakref
 from bisect import bisect_left
 from fractions import Fraction
+from functools import cached_property
 from pathlib import Path
 
 from . import color as colors
-from ._video import Handle, HDRInfo, Info, check, library
+from ._video import Handle, HDRInfo, Info, Signal, check, library
 
 _FORMATS = {"rgb24": "u1", "bgr24": "u1", "rgb48le": "<u2", "bgr48le": "<u2"}
 
@@ -23,6 +24,17 @@ def _path(path):
     if "\x00" in str(path):
         raise ValueError("Invalid path")
     return os.fsencode(path)
+
+
+def _signal(query, handle):
+    raw = Signal()
+    check(query(handle, ct.byref(raw)))
+    values = {}
+    for name, kind in raw._fields_:
+        value = getattr(raw, name)
+        values[name] = value.decode() if kind is ct.c_char_p else value
+    values["rgb"] = bool(raw.rgb)
+    return colors.Signal(**values)
 
 
 class Frame:
@@ -41,6 +53,47 @@ class Frame:
         self.source_color = colors.ColorSpec._from_info(info)
         self.color = override or self.source_color
         self.format = library().frame_format(handle).decode()
+
+    @cached_property
+    def signal(self) -> colors.Signal:
+        """Unmodified decoded pixel layout and libav color identifiers."""
+        return _signal(library().frame_signal, self._handle)
+
+    @property
+    def color_provenance(self) -> dict[str, tuple[str, str]]:
+        """For each setting, return (value, source) for the current pixel interpretation."""
+        signal = self.signal
+        result = {}
+        for field in ("matrix", "range", "primaries", "transfer"):
+            value = getattr(self.color, field)
+            source = "frame"
+            if self.color is not self.source_color and value != "unknown":
+                source = "override"
+            if field in ("matrix", "range") and signal.rgb:
+                value = "rgb" if field == "matrix" else "full"
+                source = "pixel_format"
+            elif field == "matrix" and value in ("unknown", "rgb"):
+                if signal.matrix_code in (0, 2) or value == "rgb":
+                    value = "bt709" if self._info.height >= 720 else "bt601"
+                    source = "height"
+                elif signal.matrix_code in (4, 5, 7):
+                    value, source = signal.matrix, "frame"
+                elif signal.matrix_code in (1, 6, 9):
+                    value, source = self.source_color.matrix, "frame"
+                else:
+                    value, source = "bt601", "swscale_default"
+            elif field == "range" and value == "unknown":
+                if signal.range_code in (1, 2):
+                    value, source = self.source_color.range, "frame"
+                else:
+                    value, source = "limited", "default"
+            elif value == "unknown":
+                if getattr(signal, field + "_code") != 2 and self.color is self.source_color:
+                    value, source = getattr(signal, field), "frame"
+                else:
+                    source = "unresolved"
+            result[field] = (value, source)
+        return result
 
     @property
     def hdr_metadata(self):
@@ -161,12 +214,14 @@ class VideoReader:
         info = Info()
         check(native.reader_open(ct.byref(self._handle), _path(path), ct.byref(info)))
         self._close = weakref.finalize(self, native.reader_close, self._handle)
+        self.signal = _signal(native.reader_signal, self._handle)
         self.codec = native.reader_codec(self._handle).decode()
         self.pixel_format = (native.reader_format(self._handle) or b"unknown").decode()
         self.width, self.height = info.width, info.height
         self.fps = Fraction(info.fps_num, info.fps_den) if info.fps_num and info.fps_den else None
         self.color = color or colors.ColorSpec._from_info(info)
         self.position = 0
+        self.last_seek_indexed = False
         self._index = None
         self._time_base = Fraction(info.tb_num, info.tb_den)
         self._ordered = False
@@ -207,6 +262,12 @@ class VideoReader:
     def __iter__(self):
         return iter(self.read, None)
 
+    def _scan_timestamps(self):
+        pts = ct.c_int64()
+        next_pts = library().reader_next_pts
+        while check(next_pts(self._handle, ct.byref(pts))):
+            yield None if pts.value == -(1 << 63) else pts.value * self._time_base
+
     def build_index(self, *, cache_dir=None):
         """Index presentation timestamps without moving the live reader."""
         if not self._close.alive:
@@ -239,7 +300,7 @@ class VideoReader:
                     pass  # Incomplete or invalid cache. Rebuild from media.
         if self._index is None:
             with VideoReader(self._path) as scan:
-                self._index = tuple(frame.timestamp for frame in scan)
+                self._index = tuple(scan._scan_timestamps())
             if self._source_id() != self._identity:
                 self._index = None
                 raise OSError("Source changed during index construction")
@@ -263,10 +324,12 @@ class VideoReader:
             raise OSError("Source changed since opening")
         if self._index is not None and index >= len(self._index):
             raise IndexError(index)
+        self.last_seek_indexed = False
         if self._ordered and (index < self.position or index - self.position > 32):
             pts = int(self._index[index] / self._time_base)
             if library().reader_seek_indexed(self._handle, index, pts) == 0:
                 self.position = index
+                self.last_seek_indexed = True
                 return
         rc = library().reader_seek_frame(self._handle, index)
         if rc < 0:
@@ -399,7 +462,7 @@ class VideoWriter:
         if isinstance(image, Frame):
             if (image.width, image.height) != (self.width, self.height):
                 raise ValueError(expected)
-            buf, offset, stride, _ = image._packed(self.format)
+            buf, _offset, stride, _ = image._packed(self.format)
             if stride > 0:
                 check(library().writer_write(self._handle, buf, len(buf), stride))
                 self.position += 1

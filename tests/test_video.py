@@ -180,12 +180,15 @@ def test_indexed_vfr_b_frames_nonzero_origin(tmp_path):
         assert times[0] > 0
         assert len({b - a for a, b in itertools.pairwise(times)}) > 1
         expected = [frame.numpy(copy=True) for frame in reader]
+        accelerated = []
         for i in [1, 60, 8, 0, 44, 17]:
             reader.seek_time(times[i] - times[0], mode="exact")
+            accelerated.append(reader.last_seek_indexed)
             frame = reader.read()
             assert frame.timestamp == times[i]
             np.testing.assert_array_equal(frame.numpy(), expected[i])
             np.testing.assert_array_equal(reader.read().numpy(), expected[i + 1])
+        assert any(accelerated)
 
 
 def test_framewright_colors():
@@ -256,3 +259,117 @@ def test_pipeline_transform(tmp_path):
         frames = list(reader)
         assert len(frames) == 3
         np.testing.assert_array_equal(frames[0].numpy()[0, 0], [22, 13, 202])
+
+
+def test_midstream_signal_and_worker_parity(tmp_path):
+    # Raw Annex B lets one decoder encounter new sequence headers without a
+    # container normalizing format, timestamps or tags. First change only
+    # the matrix, then change sampling at the same size, then change size.
+    source = tmp_path / "transitions.h264"
+    sections = [
+        ("96x64", "yuv420p", "bt709", "tv"),
+        ("96x64", "yuv420p", "smpte170m", "tv"),
+        ("96x64", "yuv422p", "smpte170m", "tv"),
+        ("128x80", "yuv422p", "bt709", "pc"),
+    ]
+    with source.open("wb") as stream:
+        for size, fmt, matrix, levels in sections:
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    f"testsrc2=s={size}:r=5:d=1",
+                    "-pix_fmt",
+                    fmt,
+                    "-c:v",
+                    "libx264",
+                    "-x264-params",
+                    f"bframes=0:colorprim={matrix}:transfer={matrix}:colormatrix={matrix}",
+                    "-colorspace",
+                    matrix,
+                    "-color_range",
+                    levels,
+                    "-f",
+                    "h264",
+                    "pipe:1",
+                ],
+                stdout=stream,
+                check=True,
+            )
+
+    with ff.VideoReader(source) as reader:
+        initial = reader.signal
+        frames = list(reader)
+        assert len(frames) == 20
+        assert reader.signal == initial
+        assert reader.build_index() == tuple(f.timestamp for f in frames)
+        if frames[0].timestamp is None:
+            with pytest.raises(ValueError, match="timestamps"):
+                reader.seek_time(0)
+        assert reader[1].to_bytes() == frames[1].to_bytes()
+    # Retained frames must report their own metadata even after reader.close().
+    for frame, (size, fmt, matrix, levels) in zip(frames[::5], sections):
+        signal = frame.signal
+        assert (frame.width, frame.height) == tuple(map(int, size.split("x")))
+        assert signal.bit_depth == 8 and not signal.rgb
+        assert signal.chroma_width_factor == 2
+        assert signal.chroma_height_factor == (2 if fmt == "yuv420p" else 1)
+        assert signal.matrix == signal.primaries == signal.transfer == matrix
+        assert signal.range == levels
+    assert frames[0].signal.chroma_location == "left"
+    assert frames[0].to_bytes() != frames[5].to_bytes()
+    pipeline = ff.transcode(source, tmp_path / "unused.mp4", pix_fmt=None, audio_codec=None)
+    assert list(pipeline.iter_frames()) == [(f.width, f.height, f.to_bytes()) for f in frames]
+
+
+def test_color_provenance_unknown_override_and_rgb(tmp_path):
+    source = tmp_path / "untagged.mkv"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=red:s=64x48",
+            "-frames:v",
+            "1",
+            "-c:v",
+            "ffv1",
+            source,
+        ],
+        check=True,
+    )
+    with ff.VideoReader(source) as reader:
+        frame = reader.read()
+        assert frame.signal.matrix_code == 2
+        assert frame.color_provenance["matrix"] == ("bt601", "height")
+        assert frame.color_provenance["transfer"] == ("unknown", "unresolved")
+    with ff.VideoReader(source, color=ff.color.BT709) as reader:
+        override = reader.read()
+        assert frame.signal == override.signal
+        assert override.color_provenance["matrix"] == ("bt709", "override")
+        assert override.to_bytes() != frame.to_bytes()
+    path, _ = clip(tmp_path, "rgb48le")
+    with ff.VideoReader(path) as reader:
+        rgb = reader.read()
+        assert rgb.signal.bit_depth == 16
+        assert rgb.signal.rgb and rgb.signal.chroma_width_factor == 0
+        assert rgb.color_provenance["range"] == ("full", "pixel_format")
+
+
+def test_timestamp_index_skips_pixel_retention(tmp_path, monkeypatch):
+    path, _ = clip(tmp_path)
+    with ff.VideoReader(path) as reader:
+
+        def no_frames(*args):
+            pytest.fail("An index scan should skip Frame allocation")
+
+        monkeypatch.setattr(ff.VideoReader, "read", no_frames)
+        assert reader.build_index() == tuple(Fraction(i, 25) for i in range(6))
+        assert reader.position == 0

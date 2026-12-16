@@ -11,6 +11,27 @@ TRANSFER = {"bt709": 1, "unknown": 2, "linear": 8, "srgb": 13, "pq": 16, "hlg": 
 
 
 @dataclass(frozen=True)
+class Signal:
+    """FFmpeg's reported tags and numeric identifiers, before any overrides."""
+
+    format: str
+    matrix: str
+    range: str
+    primaries: str
+    transfer: str
+    chroma_location: str
+    bit_depth: int
+    chroma_width_factor: int
+    chroma_height_factor: int
+    rgb: bool
+    matrix_code: int
+    range_code: int
+    primaries_code: int
+    transfer_code: int
+    chroma_location_code: int
+
+
+@dataclass(frozen=True)
 class ColorSpec:
     matrix: str
     range: str

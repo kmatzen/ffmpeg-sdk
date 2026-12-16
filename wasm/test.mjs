@@ -14,6 +14,8 @@ try {
 const reader = new sdk.VideoReader('/video.mkv');
 try {
     const first = reader.read();
+    assert.equal(first.sourceSignal.bitDepth, 8);
+    assert.equal(first.sourceSignal.chromaWidthFactor, 0);
     assert.equal(first.width, 64);
     assert.equal(first.height, 48);
     assert.equal(reader.read().rgb[1], 0);

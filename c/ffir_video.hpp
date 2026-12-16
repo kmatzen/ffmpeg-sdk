@@ -25,6 +25,11 @@ class Frame {
     Frame(ffir_frame *f, ffir_video_info metadata)
         : handle(f, ffir_frame_release), info(metadata) {}
     explicit operator bool() const { return bool(handle); }
+    ffir_signal signal() const {
+        ffir_signal result{};
+        checked(ffir_frame_signal(handle.get(), &result));
+        return result;
+    }
     const uint8_t *plane(int index, int &stride) const {
         return ffir_frame_plane(handle.get(), index, &stride);
     }
@@ -47,6 +52,11 @@ class VideoReader {
         ffir_reader *reader = nullptr;
         checked(ffir_reader_open(&reader, path.c_str(), &info));
         handle.reset(reader);
+    }
+    ffir_signal signal() const {
+        ffir_signal result{};
+        checked(ffir_reader_signal(handle.get(), &result));
+        return result;
     }
     void seek(int64_t index) { checked(ffir_reader_seek_frame(handle.get(), index)); }
     Frame read() {

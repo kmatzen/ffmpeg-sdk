@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "ffir_video.h"
+#include "ffir_scale.h"
 #include <errno.h>
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -30,6 +31,52 @@ const char *ffir_reader_codec(const ffir_reader *r) {
 
 const char *ffir_reader_format(const ffir_reader *r) {
     return r ? av_get_pix_fmt_name(r->dec->pix_fmt) : NULL;
+}
+
+static const char *known(const char *name) { return name ? name : "unknown"; }
+
+static void describe_signal(ffir_signal *out, int fmt, int matrix, int range, int primaries,
+                            int transfer, int location) {
+    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(fmt);
+    *out = (ffir_signal){
+        .format = known(av_get_pix_fmt_name(fmt)),
+        .matrix = known(av_color_space_name(matrix)),
+        .range = known(av_color_range_name(range)),
+        .primaries = known(av_color_primaries_name(primaries)),
+        .transfer = known(av_color_transfer_name(transfer)),
+        .chroma_location = known(av_chroma_location_name(location)),
+        .matrix_code = matrix,
+        .range_code = range,
+        .primaries_code = primaries,
+        .transfer_code = transfer,
+        .chroma_location_code = location,
+    };
+    if (!desc || !desc->nb_components)
+        return;
+    out->bit_depth = desc->comp[0].depth;
+    out->rgb = !!(desc->flags & AV_PIX_FMT_FLAG_RGB);
+    if (desc->nb_components >= 3 && !out->rgb) {
+        out->chroma_width_factor = 1 << desc->log2_chroma_w;
+        out->chroma_height_factor = 1 << desc->log2_chroma_h;
+    }
+}
+
+int ffir_reader_signal(const ffir_reader *r, ffir_signal *out) {
+    if (!r || !out)
+        return AVERROR(EINVAL);
+    const AVCodecParameters *p = r->fmt->streams[r->stream]->codecpar;
+    describe_signal(out, p->format, p->color_space, p->color_range, p->color_primaries,
+                    p->color_trc, p->chroma_location);
+    return 0;
+}
+
+int ffir_frame_signal(const ffir_frame *f, ffir_signal *out) {
+    if (!f || !out)
+        return AVERROR(EINVAL);
+    const AVFrame *v = f->av;
+    describe_signal(out, v->format, v->colorspace, v->color_range, v->color_primaries, v->color_trc,
+                    v->chroma_location);
+    return 0;
 }
 
 void ffir_reader_close(ffir_reader *r) {
@@ -129,6 +176,15 @@ static int decode(ffir_reader *r) {
         if (rc < 0)
             return rc;
     }
+}
+
+int ffir_reader_next_pts(ffir_reader *r, int64_t *pts) {
+    if (!r || !pts)
+        return AVERROR(EINVAL);
+    int rc = decode(r);
+    if (rc == 1)
+        *pts = r->decoded->best_effort_timestamp;
+    return rc;
 }
 
 ffir_frame *ffir_frame_retain(const ffir_frame *src) {
@@ -282,17 +338,6 @@ static int packed_bytes(enum AVPixelFormat fmt) {
     }
 }
 
-static int configure(struct SwsContext *s, int matrix, int range, int height, int writing) {
-    if (matrix == AVCOL_SPC_UNSPECIFIED || matrix == AVCOL_SPC_RGB)
-        matrix = height >= 720 ? SWS_CS_ITU709 : SWS_CS_ITU601;
-    const int *coeff = sws_getCoefficients(matrix);
-    if (!coeff)
-        return AVERROR(EINVAL);
-    int full = range == AVCOL_RANGE_JPEG;
-    return sws_setColorspaceDetails(s, coeff, writing ? 1 : full, coeff, writing ? full : 1, 0,
-                                    1 << 16, 1 << 16);
-}
-
 int ffir_frame_convert(const ffir_frame *src, const char *format, int matrix, int range,
                        ffir_frame **out) {
     if (!src || !format || !out)
@@ -312,23 +357,15 @@ int ffir_frame_convert(const ffir_frame *src, const char *format, int matrix, in
     dst->width = v->width;
     dst->height = v->height;
     dst->format = fmt;
+    dst->colorspace = AVCOL_SPC_RGB;
+    dst->color_range = AVCOL_RANGE_JPEG;
+    dst->color_primaries = v->color_primaries;
+    dst->color_trc = v->color_trc;
     int rc = av_frame_get_buffer(dst, 32);
     if (rc < 0)
         goto done;
-    struct SwsContext *s = sws_getContext(v->width, v->height, v->format, v->width, v->height, fmt,
-                                          SWS_BILINEAR, NULL, NULL, NULL);
-    if (!s) {
-        rc = AVERROR(EINVAL);
-        goto done;
-    }
-    if (matrix == AVCOL_SPC_UNSPECIFIED)
-        matrix = v->colorspace;
-    if (!range)
-        range = v->color_range;
-    rc = configure(s, matrix, range, v->height, 0);
-    if (rc >= 0)
-        rc = sws_scale(s, (const uint8_t *const *)v->data, v->linesize, 0, v->height, dst->data,
-                       dst->linesize);
+    struct SwsContext *s = NULL;
+    rc = ffir_scale_packed(&s, v, dst, matrix, range);
     sws_freeContext(s);
     if (rc >= 0) {
         *out = ffir_frame_retain(&(ffir_frame){dst});
@@ -459,7 +496,7 @@ int ffir_writer_open(ffir_writer **out, const char *path, const ffir_video_info 
         rc = AVERROR(EINVAL);
         goto fail;
     }
-    if ((rc = configure(w->scale, i->matrix, i->range, i->height, 1)) < 0)
+    if ((rc = ffir_configure_scale(w->scale, i->matrix, i->range, i->height, 1)) < 0)
         goto fail;
     if ((rc = avio_open(&w->fmt->pb, path, AVIO_FLAG_WRITE)) < 0)
         goto fail;
