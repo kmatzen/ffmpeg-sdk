@@ -513,6 +513,12 @@ def check_record(rec: dict) -> dict:
         mapping = {**mapping, "in.mp4": str(BUILD / "a.mp4"), "udp://239.0.0.1:5000": "pipe:1"}
     typed = rewrite(argv, mapping)
     built = rewrite(compiled, mapping)
+    if rec["id"] in {"stream-loop", "amix-two-sources"}:
+        # The copied video can outrun the two-second audio fixture by a
+        # scheduler-dependent number of packets. Bound both fixture runs at
+        # the audio endpoint, leaving the original round-trip argv intact.
+        for args in (typed, built):
+            args[-1:-1] = ["-t", "2"]
     out = {
         "id": rec["id"],
         "gaps": len(gaps),
