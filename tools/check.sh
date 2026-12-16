@@ -38,7 +38,7 @@ run "c libav backend" env -u PYTHONPATH uv run --with jsonschema python tools/ch
 run "byte identity"  python3 tools/byte_identity.py --check
 run "fixtures fresh"  python3 tools/capture_runtime.py --check
 run "argv round-trip" env -u PYTHONPATH uv run --with jsonschema python tools/ir_roundtrip.py
-run "pytest gates"    env -u PYTHONPATH uv run --with jsonschema --with pytest python -m pytest -q tests/
+run "pytest gates"    env -u PYTHONPATH uv run --with jsonschema --with pytest --with numpy python -m pytest -q tests/
 echo
 if [ $LAST_RC -eq 0 ]; then echo "ALL GATES GREEN"; else echo "GATES RED ($LAST_RC)"; fi
 exit $LAST_RC

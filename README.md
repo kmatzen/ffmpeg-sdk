@@ -2,6 +2,8 @@
 
 A typed, validated `.ff` pipeline language, CLI, and Python SDK for `ffmpeg` — built to catch mistakes before encoding starts and make deeply nested media graphs readable without hiding any of `ffmpeg`'s features.
 
+See the [frame runtime roadmap](ROADMAP.md) and [video session guide](docs/video.md) for persistent frame access, NumPy, C++ and HDR workflows.
+
 ---
 
 ## Why use this instead of just calling the `ffmpeg` CLI?

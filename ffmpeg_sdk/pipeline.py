@@ -8,6 +8,7 @@ import json
 import shlex
 import struct
 import subprocess
+import tempfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -344,6 +345,30 @@ class Pipeline:
             raise RunError(receipt)
         return receipt
 
+    def process_frames(self, writer, transform=None, *, max_frames: int = 0) -> int:
+        """Send one graph's RGB24 output through a synchronous array transform.
+
+        Arrays passed to the callback use the writer's packed channel order.
+        The caller owns the writer. Close the graph even on callback failure.
+        """
+        import numpy as np
+        if writer.format not in ("rgb24", "bgr24"):
+            raise ValueError("Pipeline frames require an RGB24 or BGR24 writer")
+        if len(self._ir.get("outputs", [])) != 1:
+            raise ValueError("Frame processing requires a single output")
+        count = 0
+        frames = self.iter_frames(max_frames=max_frames)
+        try:
+            for width, height, data in frames:
+                image = np.frombuffer(data, dtype=np.uint8).reshape(height, width, 3)
+                if writer.format == "bgr24":
+                    image = image[:, :, ::-1]
+                writer.write(transform(image.copy()) if transform is not None else image)
+                count += 1
+        finally:
+            frames.close()
+        return count
+
     def iter_frames(self, *, max_frames: int = 0) -> Iterator[tuple[int, int, bytes]]:
         """Stream decoded/filtered RGB24 video frames `(width, height, rgb_bytes)` via the C `libav*` worker.
 
@@ -361,27 +386,32 @@ class Pipeline:
         cmd = [str(ffir_bin), "frames", "-"]
         if max_frames > 0:
             cmd += ["--max", str(max_frames)]
-        res = subprocess.run(
-            cmd,
-            input=json.dumps(ir_exec).encode("utf-8"),
-            capture_output=True,
-            check=False,
-        )
-        if res.returncode != 0:
-            raise RuntimeError(
-                f"ffir frames failed: {res.stderr.decode('utf-8', 'replace').strip()}"
-            )
-        buf = res.stdout
-        pos = 0
-        n = len(buf)
-        while pos + 8 <= n:
-            w, h = struct.unpack_from("<II", buf, pos)
-            pos += 8
-            frame_bytes = w * h * 3
-            if pos + frame_bytes > n:
-                break
-            yield (w, h, buf[pos : pos + frame_bytes])
-            pos += frame_bytes
+        # Separate input and diagnostics from the binary pipe so neither
+        # a large IR nor a verbose worker can deadlock the reader.
+        with tempfile.TemporaryFile() as source, tempfile.TemporaryFile() as errors:
+            source.write(json.dumps(ir_exec).encode())
+            source.seek(0)
+            with subprocess.Popen(cmd, stdin=source, stdout=subprocess.PIPE, stderr=errors) as worker:
+                assert worker.stdout is not None
+                try:
+                    while header := worker.stdout.read(8):
+                        if len(header) != 8:
+                            raise RuntimeError("Truncated ffir frame header")
+                        width, height = struct.unpack("<II", header)
+                        size = width * height * 3
+                        if not size or size > 2**31:
+                            raise RuntimeError("Invalid ffir frame dimensions")
+                        pixels = worker.stdout.read(size)
+                        if len(pixels) != size:
+                            raise RuntimeError("Truncated ffir frame data")
+                        yield width, height, pixels
+                    if worker.wait():
+                        errors.seek(0)
+                        raise RuntimeError(f"ffir frames failed: {errors.read().decode(errors='replace')}")
+                finally:
+                    if worker.poll() is None:
+                        worker.kill()
+                        worker.wait()
 
 
 def probe_media(path: str | Path, *, ffprobe: str = "ffprobe") -> dict[str, Any]:

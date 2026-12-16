@@ -16,7 +16,8 @@ $CC -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter -fPIC -c c/ffir_json.c -o b
 $CC -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter -fPIC -c c/ffir.c -o build/c/ffir.o $CFLAGS
 $CC -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter -fPIC -c c/ffir_exec.c -o build/c/ffir_exec.o $CFLAGS
 
-ar rcs build/libffir.a build/c/ffir_json.o build/c/ffir.o build/c/ffir_exec.o
+$CC -std=c11 -O2 -Wall -Wextra -fPIC -c c/ffir_video.c -o build/c/ffir_video.o $CFLAGS
+ar rcs build/libffir.a build/c/ffir_json.o build/c/ffir.o build/c/ffir_exec.o build/c/ffir_video.o
 
 $CC -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter c/ffir_cli.c build/libffir.a -o build/ffir $CFLAGS $LIBS -lm
 

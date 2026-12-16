@@ -1,0 +1,38 @@
+# Frame-oriented media runtime
+
+The acceptance target is a Framewright reader and writer that use the public
+SDK for media operations. Framewright owns OpenCV integration, including cv::Mat wrappers,
+BGR conventions and view lifetimes. The SDK exposes pixel formats, dimensions,
+strides, timestamps and retained storage. It owns decoding, conversion, encoding
+and validation. The existing pipeline IR remains the serializable job format.
+
+The version numbers below are planning targets. A working subset does not
+mean a milestone has shipped. See [session examples and limitations](docs/video.md).
+
+| Target | Available in this branch | Remaining acceptance criteria |
+| --- | --- | --- |
+| 0.2 · Sessions | Persistent video reader and constant-rate writer, C ABI, retained frames, borrowed planes, packed bytes and optional NumPy copies, incremental pipeline output | Integrate shared decoder and encoder internals with the graph executor, add cancellation of blocked input, and package native binaries for supported platforms |
+| 0.3 · Timing and color | Presentation-order decoding, exact frame access, optional persistent timestamp index, verified keyframe seeks, nearest and exact time selection, packed 8/16-bit output, matrix and range overrides | Benchmark long-GOP seeking, expose full chroma and color provenance, and verify changes midstream |
+| 0.4 · HDR and precision | RGB FFV1 and lossless libx264rgb, PQ and HLG decoding to linear light, sRGB preview, HEVC Main10 PQ output with static mastering and content-light metadata readback | Add alternative tone curves, dynamic metadata diagnostics, reference charts and dithering |
+| 0.5 · Application processing | Synchronous reader and pipeline transforms with writer backpressure | Add named external source, transform and sink nodes to the IR and .ff language. Bind callbacks separately at execution. Test cancellation, audio synchronization and bounded queues across branches |
+| 0.6 · Bindings | CMake library, C++ RAII API, downstream Python conformance tests, WASM memory filesystem, Node FFV1 smoke test | Validate C++ consumers through the public frame API, ship Node and browser packages, and automate browser tests |
+| 0.7 · Devices | CPU DLPack export with an isolated mutable allocation | Device negotiation, hardware-backed frames, explicit transfers, synchronization and GPU DLPack lifetime tests on real hardware |
+
+## Release gates
+
+1. Compare random reads with sequential decoding, including B-frames, VFR,
+   nonzero timestamps, missing metadata and unknown frame counts. Report
+   unavailable precision explicitly. Never infer an exact frame number from average FPS.
+2. Keep retained frames readable after seeks and close. Exercise padded rows,
+   strided arrays, early termination, repeated close and encoder drain under
+   sanitizers. Measure peak memory on long inputs independently of duration.
+3. Preserve pixel values for RGB lossless profiles. Check PQ and HLG against
+   published transfer curves, inspect encoded tags and side data, and test
+   channel order and range with known patterns.
+4. Keep OpenCV entirely downstream. Load libav lazily in Python. Test source,
+   installed wheel, C and C++ consumers. Run the existing pipeline and byte
+   identity gates alongside session tests.
+5. In the Framewright repository, port incrementally. Start with FFV1 round trips, then seek,
+   HDR and OpenCV reference lifetime tests. Retain the existing backend until
+   the same corpus passes both implementations. Track copies and throughput
+   as well as correctness.

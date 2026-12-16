@@ -13,6 +13,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+frames = ["numpy>=1.23"]
 dev = [
     "pytest>=8.0",
     "ruff>=0.6",
@@ -31,6 +32,8 @@ packages = ["ffmpeg_sdk", "runtime", "tools"]
 "tools/av_probe.c" = "tools/av_probe.c"
 "tools/build_probe.sh" = "tools/build_probe.sh"
 "c/ffir.h" = "c/ffir.h"
+"c/ffir_video.h" = "c/ffir_video.h"
+"c/ffir_video.c" = "c/ffir_video.c"
 "c/ffir_internal.h" = "c/ffir_internal.h"
 "c/ffir_json.h" = "c/ffir_json.h"
 "c/ffir_json.c" = "c/ffir_json.c"

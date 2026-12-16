@@ -43,6 +43,7 @@ static int on_frame_dump(const ffir_frame_view *f, void *ud)
                    (size_t)f->width * 3, stdout) != (size_t)f->width * 3)
             return 1;
     }
+    if (fflush(stdout) != 0) return 1;
     ctx->seen_frames++;
     return 0;
 }

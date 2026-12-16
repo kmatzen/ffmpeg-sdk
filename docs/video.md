@@ -1,0 +1,169 @@
+# Video sessions
+
+Install with `pip install -e .`. Use a C11 compiler, pkg-config and
+FFmpeg 7 or newer development libraries (avcodec, avformat, avutil, swscale).
+The Python bridge compiles a local shared library on first use. It caches the
+result by source, platform architecture, library versions and build flags.
+The base install reads and writes frames, bytes and Python buffers. Install
+`pip install -e '.[frames]'` for NumPy views, linear-light operations, DLPack
+and graph array callbacks. No computer vision framework is required.
+
+```python
+import ffmpeg_sdk as ff
+
+with ff.VideoReader("source.mkv") as reader:
+    frame = reader.read()
+    if frame is not None:
+        rgb = frame.to_bytes()  # tightly packed RGB24
+        with ff.VideoWriter("copy.mkv", width=frame.width, height=frame.height, fps=25) as out:
+            out.write(rgb)
+            out.consume(reader)
+```
+
+## Read, process and write
+
+```python
+import ffmpeg_sdk as ff
+
+with ff.VideoReader("input.mp4") as source:
+    first = source[0]
+    rgb = first.numpy()                 # uint8 HWC, read-only
+    rgb16 = first.numpy("rgb48le")      # encoded values, no tone mapping
+    source.seek_frame(0)
+    with ff.VideoWriter("edited.mkv", width=source.width, height=source.height,
+                        fps=source.fps or 25) as sink:
+        sink.consume(source, lambda frame: 255 - frame.numpy())
+```
+
+These are single-threaded local file sessions. The reader selects the best
+video stream. The writer emits one video stream at a constant rational rate
+and assigns timestamps in write order. Supply the desired rate explicitly
+for VFR input. Audio and input timing are not passed through. Use a pipeline
+for synchronized audio, stream copy and multiplexing. The Python writer
+refuses existing paths by default. Native callers must manage overwrite policy.
+Always close writers explicitly to check drain and trailer errors.
+
+A frame holds its own reference to native storage. The default array is a
+read-only view of the packed conversion and may have row padding. Conversion
+may allocate. Use `copy=True` for independent mutable pixels. Views survive
+reader closure. `np.from_dlpack(frame)` exports CPU RGB24 through a private
+copy because DLPack consumers can write. Use `frame.numpy("rgb24")` when a
+read-only view suffices. Do not call one session concurrently.
+
+## Seeking and timing
+
+`read()` returns a frame or None at EOF. `reader[n]` positions and consumes
+frame n. Slices yield a lazy sequence and move the same cursor. Without an index, backward
+seeks reopen the file and count decoded frames from the start. `build_index()` decodes separately
+once, retaining timestamps only. Pass a trusted local directory as
+`cache_dir` to reuse the index across opens. File identity, size, modification
+time and time base are checked before reuse. For strictly increasing timestamps
+the reader seeks to a preceding keyframe and verifies the target PTS before
+switching cursors. Failed landings and ambiguous timestamps fall back to
+sequential counting, which can take linear time. Negative indices and slices build this index.
+`seek_time(0.5, mode="nearest")` positions the next read relative to the first
+frame. Ties select the earliest frame. Exact mode requires a matching timestamp.
+Missing timestamps prevent time seeking. Frame timestamps are absolute rational
+seconds in the stream time base. Use `fractions.Fraction` for exact values.
+
+## Color and HDR
+
+Packed arrays default to rgb24. Other supported formats are bgr24, rgb48le and bgr48le. `frame.source_color`
+records detected tags. Pass `color=ff.color.BT709` to the reader to override
+their interpretation. For an unspecified matrix the converter defaults to
+BT.709 at 720 lines and above, BT.601 below. Unknown transfer functions require
+an override for linear conversion. Raw packed arrays retain the source transfer
+function and primaries. A writer expects code values in the intended output
+transfer and primaries. It does not automatically transform the gamut.
+
+```python
+with ff.VideoReader("bt2020-pq.mp4") as source:
+    with ff.VideoWriter("hdr.mp4", width=source.width, height=source.height,
+                        fps=source.fps, codec="libx265", format="rgb48le",
+                        hdr10=ff.HDR10Metadata(peak=1000)) as writer:
+        for frame in source:
+            if frame.color.primaries != "bt2020":
+                raise ValueError("Expected BT.2020 primaries")
+            writer.write_linear(frame.to_linear())
+```
+
+Linear arrays are RGB float32 in source primaries, with 1.0 at 100 nits by
+default. HLG assumes a 1000-nit display. `preview()` produces RGB8 sRGB with a
+Reinhard luminance curve. HDR10 output requires libx265 and uses BT.2020/D65
+mastering primaries, PQ and 10-bit 4:2:0. Set the mastering and content-light
+values for your material. Use `frame.hdr_metadata` for decoded frame side data.
+Unspecified mastering fields remain None. Set `codec="libx264rgb"` for
+lossless 8-bit RGB H.264 with QP 0. Default FFV1 stores 8-bit BGR0 or 16-bit planar GBR
+for exact RGB round trips. This does not preserve the original compressed stream.
+
+## Native consumers
+
+Build with `cmake -S . -B build/native && cmake --build build/native`.
+The default target needs only C11 and four FFmpeg libraries. Add
+`-DFFIR_BUILD_TESTS=ON` to enable the C++ consumer tests, then run
+`ctest --test-dir build/native`. Add `-DBUILD_SHARED_LIBS=ON` for a shared
+library. Link the ffir_video target using add_subdirectory. See
+[c/test_video.cpp](../c/test_video.cpp) for padded input and retained output,
+[c/ffir_video.h](../c/ffir_video.h) for C ownership and error conventions.
+Downstream integrations wrap planes using the returned row stride and keep
+a frame reference alive until all views have been released.
+
+## Application processing after a graph
+
+Use a single video output with `process_frames`. The callback receives a
+writable RGB24 or BGR24 array in the writer's channel order. Each call
+finishes before the next frame is consumed. The output path in the job is
+unused. This bridge does not mux audio or insert Python into a serialized IR.
+
+```python
+job = ff.transcode("input.mp4", "unused.mp4", audio_codec=None, scale=(640, 360))
+with ff.VideoWriter("result.mkv", width=640, height=360, fps=25) as sink:
+    job.process_frames(sink, lambda rgb: rgb[:, ::-1])
+```
+
+## WebAssembly
+
+Activate Emscripten 4.0.10, put its upstream/bin directory on PATH and set
+`FFMPEG_SRC` to an unpacked FFmpeg 7.1 source directory. Run
+`bash wasm/build.sh` and `node wasm/test.mjs`. The build caches static
+libraries in build/wasm/deps. Use a fresh build directory if changing FFmpeg
+versions. The module has no network protocols. It decodes H.264, HEVC and
+FFV1 in MP4 or Matroska and writes FFV1 Matroska. See the
+[Node round-trip test](../wasm/test.mjs) for the writer.
+
+```js
+import init from "./build/wasm/video.mjs";
+const sdk = await init();
+sdk.FS.writeFile("/input.mp4", bytes);
+const reader = new sdk.VideoReader("/input.mp4");
+try {
+    const frame = reader.read();  // null at EOF, otherwise an owned RGB Uint8Array in frame.rgb
+    reader.seek(0);
+} finally {
+    reader.delete();
+    sdk.FS.unlink("/input.mp4");
+}
+```
+
+Keep the generated .wasm and .mjs together. This is a source build. The
+Python wheel does not distribute FFmpeg binaries.
+
+## Framewright compatibility example
+
+The [test fixture](../tests/framewright_compat/framewright.py) translates
+Framewright-style open/read/write calls, BGR channel order, mutable HDR metadata
+and boolean status conventions to the SDK. It is not installed by the wheel.
+It currently supports a subset of codec options and video-only local files.
+It does not change the upstream library.
+
+Linux CI checks out [Framewright at 2a623f1](https://github.com/kmatzen/framewright/tree/2a623f10ecf72f48f8aee8fde4cd66eb0271f498)
+and runs its unmodified Python binding tests against this fixture. To reproduce
+with a trusted checkout, install NumPy and pytest and use an FFmpeg build with
+libx264, libx265 and zscale.
+
+```sh
+bash tests/check_framewright.sh ../framewright
+FRAMEWRIGHT_ASSETS=../framewright/test_assets python -m pytest -q tests/test_video.py
+```
+
+The second command also checks the five upstream color patches.
