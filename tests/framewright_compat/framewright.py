@@ -1,6 +1,6 @@
-"""Example Framewright-style facade. Only the SDK owns media operations.
+"""Test-only Framewright-style facade. Only the SDK owns media operations.
 
-This is a compatibility example for the upstream Python binding tests, not
+This is a compatibility fixture for the upstream Python binding tests, not
 a package installed by ffmpeg-sdk. It handles local, video-only sessions.
 """
 
@@ -129,7 +129,7 @@ class VideoReader(_Session):
             return None
         if self.tone_mapping_active:
             return frame.preview()[:, :, ::-1].copy()
-        return frame.numpy(copy=True)
+        return frame.numpy("bgr24", copy=True)
 
     def read16(self):
         frame = self._next()

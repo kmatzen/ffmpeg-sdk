@@ -13,9 +13,9 @@ import ffmpeg_sdk as ff
 np = pytest.importorskip("numpy")
 
 
-def clip(tmp_path, fmt="bgr24"):
+def clip(tmp_path, fmt="rgb24"):
     path = tmp_path / "pixels.mkv"
-    dtype = np.uint8 if fmt == "bgr24" else np.uint16
+    dtype = np.uint8 if fmt.endswith("24") else np.uint16
     pixels = np.random.default_rng(0).integers(0, np.iinfo(dtype).max, (6, 48, 64, 3), dtype=dtype)
     with ff.VideoWriter(path, width=64, height=48, fps=25, format=fmt) as writer:
         for image in pixels:
@@ -206,7 +206,7 @@ def test_framewright_colors():
             frame = reader.read()
             assert frame.color.matrix == "bt709"
             assert frame.color.range == "limited"
-            np.testing.assert_allclose(frame.numpy()[0, 0], bgr, atol=5)
+            np.testing.assert_allclose(frame.numpy("bgr24")[0, 0], bgr, atol=5)
             np.testing.assert_allclose(frame.numpy("bgr48le")[0, 0] / 257, bgr, atol=6)
 
 
@@ -246,9 +246,9 @@ def test_pipeline_transform(tmp_path):
     job = ff.transcode(source, unused, scale=(32, 24), audio_codec=None)
     with ff.VideoWriter(target, width=32, height=24, fps=25) as writer:
 
-        def paint(bgr):
-            bgr[:] = (22, 13, 202)
-            return bgr
+        def paint(rgb):
+            rgb[:] = (22, 13, 202)
+            return rgb
 
         assert job.process_frames(writer, paint, max_frames=3) == 3
     assert not unused.exists()

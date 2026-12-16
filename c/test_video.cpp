@@ -24,11 +24,11 @@ int main() {
     {
         ffir::VideoReader reader(name);
         reader.seek(1);
-        held = reader.read().convert("bgr24");
+        held = reader.read().convert("rgb24");
         if (reader.read())
             return 1;
         reader.seek(0);
-        auto first = reader.read().convert("bgr24");
+        auto first = reader.read().convert("rgb24");
         int stride;
         if (first.plane(0, stride)[0] != 42)
             return 2;

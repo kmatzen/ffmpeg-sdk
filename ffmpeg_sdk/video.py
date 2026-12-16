@@ -56,10 +56,7 @@ class Frame:
             xy=tuple(info.xy) if info.has_primaries else None,
         )
 
-    def numpy(self, format="bgr24", *, copy=False):
-        """Packed code values, without a transfer function or gamut change."""
-        import numpy as np
-
+    def _packed(self, format):
         if format not in _FORMATS:
             raise ValueError(f"Expected one of {tuple(_FORMATS)}")
         native = library()
@@ -72,9 +69,8 @@ class Frame:
         )
         stride = ct.c_int()
         address = native.frame_plane(handle, 0, ct.byref(stride))
-        dtype = np.dtype(_FORMATS[format])
         width, height = self._info.width, self._info.height
-        row = width * 3 * dtype.itemsize
+        row = width * (3 if format.endswith("24") else 6)
         if not address or abs(stride.value) < row:
             native.frame_release(handle)
             raise RuntimeError("Invalid native plane")
@@ -82,12 +78,32 @@ class Frame:
         size = abs(stride.value) * (height - 1) + row
         buf = (ct.c_uint8 * size).from_address(address - offset)
         weakref.finalize(buf, native.frame_release, handle)
+        return buf, offset, stride.value, row
+
+    def to_bytes(self, format="rgb24"):
+        """Owned, tightly packed rows in presentation order, without NumPy."""
+        buf, offset, stride, row = self._packed(format)
+        if stride == row:
+            return bytes(buf)
+        data = memoryview(buf).cast("B")
+        return b"".join(
+            data[start : start + row]
+            for start in (offset + y * stride for y in range(self._info.height))
+        )
+
+    def numpy(self, format="rgb24", *, copy=False):
+        """Packed code values, without a transfer function or gamut change."""
+        import numpy as np
+
+        buf, offset, stride, _ = self._packed(format)
+        dtype = np.dtype(_FORMATS[format])
+        width, height = self._info.width, self._info.height
         array = np.ndarray(
             (height, width, 3),
             dtype=dtype,
             buffer=buf,
             offset=offset,
-            strides=(stride.value, 3 * dtype.itemsize, dtype.itemsize),
+            strides=(stride, 3 * dtype.itemsize, dtype.itemsize),
         )
         if copy:
             return array.copy()
@@ -306,7 +322,7 @@ class VideoWriter:
         height,
         fps,
         codec="ffv1",
-        format="bgr24",
+        format="rgb24",
         pixel_format=None,
         color=None,
         hdr10=None,
@@ -375,21 +391,33 @@ class VideoWriter:
             check(self._close())
 
     def write(self, image):
-        import numpy as np
-
+        """Accept a retained Frame, tightly packed bytes, or an HWC buffer."""
         if not self._close.alive:
             raise ValueError("Writer closed")
+        row = self.width * (3 if self.format.endswith("24") else 6)
+        expected = f"Expected {self.height}x{self.width}x3 {self.format}"
         if isinstance(image, Frame):
-            image = image.numpy(self.format)
-        array = np.asarray(image)
-        if array.shape != (self.height, self.width, 3) or array.dtype != np.dtype(
-            _FORMATS[self.format]
-        ):
-            raise ValueError(f"Expected {self.height}x{self.width}x3 {self.format}")
-        array = np.ascontiguousarray(array)
-        check(
-            library().writer_write(self._handle, array.ctypes.data, array.nbytes, array.strides[0])
-        )
+            if (image.width, image.height) != (self.width, self.height):
+                raise ValueError(expected)
+            buf, offset, stride, _ = image._packed(self.format)
+            if stride > 0:
+                check(library().writer_write(self._handle, buf, len(buf), stride))
+                self.position += 1
+                return
+            image = image.to_bytes(self.format)
+        view = memoryview(image)
+        if view.ndim == 1:
+            if view.itemsize != 1 or view.nbytes != self.height * row:
+                raise ValueError(expected)
+        else:
+            formats = ("B",) if self.format.endswith("24") else ("H", "<H", "=H")
+            if view.shape != (self.height, self.width, 3) or view.format not in formats:
+                raise ValueError(expected)
+        if view.c_contiguous and not view.readonly:
+            data = (ct.c_uint8 * view.nbytes).from_buffer(view)
+        else:
+            data = image if isinstance(image, bytes) else view.tobytes()
+        check(library().writer_write(self._handle, data, view.nbytes, row))
         self.position += 1
 
     def write_linear(self, rgb):

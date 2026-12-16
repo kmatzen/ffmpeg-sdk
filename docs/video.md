@@ -1,10 +1,24 @@
 # Video sessions
 
-Install with `pip install -e '.[frames]'`. Use a C11 compiler, pkg-config and
+Install with `pip install -e .`. Use a C11 compiler, pkg-config and
 FFmpeg 7 or newer development libraries (avcodec, avformat, avutil, swscale).
 The Python bridge compiles a local shared library on first use. It caches the
 result by source, platform architecture, library versions and build flags.
-NumPy is optional until you request pixels or write arrays.
+The base install reads and writes frames, bytes and Python buffers. Install
+`pip install -e '.[frames]'` for NumPy views, linear-light operations, DLPack
+and graph array callbacks. No computer vision framework is required.
+
+```python
+import ffmpeg_sdk as ff
+
+with ff.VideoReader("source.mkv") as reader:
+    frame = reader.read()
+    if frame is not None:
+        rgb = frame.to_bytes()  # tightly packed RGB24
+        with ff.VideoWriter("copy.mkv", width=frame.width, height=frame.height, fps=25) as out:
+            out.write(rgb)
+            out.consume(reader)
+```
 
 ## Read, process and write
 
@@ -13,7 +27,7 @@ import ffmpeg_sdk as ff
 
 with ff.VideoReader("input.mp4") as source:
     first = source[0]
-    bgr = first.numpy()                 # uint8 HWC, read-only
+    rgb = first.numpy()                 # uint8 HWC, read-only
     rgb16 = first.numpy("rgb48le")      # encoded values, no tone mapping
     source.seek_frame(0)
     with ff.VideoWriter("edited.mkv", width=source.width, height=source.height,
@@ -54,7 +68,7 @@ seconds in the stream time base. Use `fractions.Fraction` for exact values.
 
 ## Color and HDR
 
-Packed formats are rgb24, bgr24, rgb48le and bgr48le. `frame.source_color`
+Packed arrays default to rgb24. Other supported formats are bgr24, rgb48le and bgr48le. `frame.source_color`
 records detected tags. Pass `color=ff.color.BT709` to the reader to override
 their interpretation. For an unspecified matrix the converter defaults to
 BT.709 at 720 lines and above, BT.601 below. Unknown transfer functions require
@@ -84,12 +98,15 @@ for exact RGB round trips. This does not preserve the original compressed stream
 
 ## Native consumers
 
-Build with `cmake -S . -B build/native && cmake --build build/native` and test
-with `ctest --test-dir build/native`. Add `-DBUILD_SHARED_LIBS=ON` for a shared
+Build with `cmake -S . -B build/native && cmake --build build/native`.
+The default target needs only C11 and four FFmpeg libraries. Add
+`-DFFIR_BUILD_TESTS=ON` to enable the C++ consumer tests, then run
+`ctest --test-dir build/native`. Add `-DBUILD_SHARED_LIBS=ON` for a shared
 library. Link the ffir_video target using add_subdirectory. See
 [c/test_video.cpp](../c/test_video.cpp) for padded input and retained output,
-[c/ffir_video.h](../c/ffir_video.h) for C ownership and error conventions, and
-[c/ffir_opencv.hpp](../c/ffir_opencv.hpp) for the optional OpenCV adapter.
+[c/ffir_video.h](../c/ffir_video.h) for C ownership and error conventions.
+Downstream integrations wrap planes using the returned row stride and keep
+a frame reference alive until all views have been released.
 
 ## Application processing after a graph
 
@@ -101,7 +118,7 @@ unused. This bridge does not mux audio or insert Python into a serialized IR.
 ```python
 job = ff.transcode("input.mp4", "unused.mp4", audio_codec=None, scale=(640, 360))
 with ff.VideoWriter("result.mkv", width=640, height=360, fps=25) as sink:
-    job.process_frames(sink, lambda bgr: bgr[:, ::-1])
+    job.process_frames(sink, lambda rgb: rgb[:, ::-1])
 ```
 
 ## WebAssembly
@@ -133,23 +150,20 @@ Python wheel does not distribute FFmpeg binaries.
 
 ## Framewright compatibility example
 
-The [example adapter](../examples/framewright_compat/framewright.py) translates
+The [test fixture](../tests/framewright_compat/framewright.py) translates
 Framewright-style open/read/write calls, BGR channel order, mutable HDR metadata
 and boolean status conventions to the SDK. It is not installed by the wheel.
 It currently supports a subset of codec options and video-only local files.
 It does not change the upstream library.
 
 Linux CI checks out [Framewright at 2a623f1](https://github.com/kmatzen/framewright/tree/2a623f10ecf72f48f8aee8fde4cd66eb0271f498)
-and runs its unmodified Python binding tests against this example. To reproduce
+and runs its unmodified Python binding tests against this fixture. To reproduce
 with a trusted checkout, install NumPy and pytest and use an FFmpeg build with
 libx264, libx265 and zscale.
 
 ```sh
-bash tools/check_framewright.sh ../framewright
+bash tests/check_framewright.sh ../framewright
 FRAMEWRIGHT_ASSETS=../framewright/test_assets python -m pytest -q tests/test_video.py
 ```
 
-The second command also checks the five upstream color patches. Set
-`-DFFIR_TEST_OPENCV=ON` when configuring CMake to exercise OpenCV Core with
-a non-contiguous ROI. The C++ helper copies into OpenCV-owned storage, while
-the C++ frame API exposes retained planes for applications managing lifetimes.
+The second command also checks the five upstream color patches.

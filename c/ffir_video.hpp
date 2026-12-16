@@ -64,7 +64,7 @@ class VideoWriter {
 
   public:
     VideoWriter(const std::string &path, const ffir_video_info &info, const char *encoder = "ffv1",
-                const char *input = "bgr24", const char *pixel_format = "bgr0",
+                const char *input = "rgb24", const char *pixel_format = "bgr0",
                 const char *params = nullptr)
         : width_(info.width), height_(info.height), input_(input) {
         ffir_writer *writer = nullptr;
