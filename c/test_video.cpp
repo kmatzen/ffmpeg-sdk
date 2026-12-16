@@ -36,6 +36,8 @@ int main() {
             return 2;
     }
     std::remove(name);
+    if (held.dynamic_hdr())
+        return 6;
     const auto signal = held.signal();
     if (!signal.rgb || signal.chroma_width_factor || signal.bit_depth != 8)
         return 5;

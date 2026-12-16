@@ -2,6 +2,7 @@
 
 import gc
 import itertools
+import re
 import subprocess
 import sys
 from fractions import Fraction
@@ -373,3 +374,100 @@ def test_timestamp_index_skips_pixel_retention(tmp_path, monkeypatch):
         monkeypatch.setattr(ff.VideoReader, "read", no_frames)
         assert reader.build_index() == tuple(Fraction(i, 25) for i in range(6))
         assert reader.position == 0
+
+
+@pytest.mark.parametrize(
+    "transfer, codes, nits",
+    [
+        # ST 2084 inverse EOTF at standard luminance anchors.
+        ("pq", [0, 0.14994573, 0.50807842, 0.75182710, 1], [0, 1, 100, 1000, 10000]),
+        # BT.2100 HLG, neutral patches, 1000 cd/m² display and system gamma 1.2.
+        ("hlg", [0, 0.5, 0.75, 1], [0, 50.697, 203.152, 1000]),
+    ],
+)
+def test_hdr_reference_chart(tmp_path, transfer, codes, nits):
+    path = tmp_path / "chart.mkv"
+    patches = np.rint(np.array(codes) * 65535).astype("uint16")
+    chart = np.broadcast_to(patches[None, :, None], (16, len(codes), 3)).repeat(8, axis=1)
+    spec = ff.color.ColorSpec("rgb", "full", "bt2020", transfer)
+    with ff.VideoWriter(
+        path, width=chart.shape[1], height=16, fps=25, format="rgb48le", color=spec
+    ) as w:
+        w.write(chart)
+    with ff.VideoReader(path) as source:
+        frame = source.read()
+    assert not frame.dynamic_hdr
+    linear = frame.to_linear(reference_white_nits=1)
+    np.testing.assert_allclose(linear[0, ::8, 0], nits, rtol=0.0002, atol=0.0001)
+    for invalid in (0, -1, float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            frame.to_linear(reference_white_nits=invalid)
+    # Black, reference white and highlights. Explicit defaults must be bit-identical.
+    np.testing.assert_array_equal(frame.preview(), frame.preview(curve="reinhard", dither=False))
+    if transfer == "pq":
+        for curve, expected in [
+            ("reinhard", [0, 25, 188, 245, 254]),
+            ("exponential", [0, 25, 208, 255, 255]),
+            ("clip", [0, 25, 255, 255, 255]),
+        ]:
+            np.testing.assert_array_equal(frame.preview(curve=curve)[0, ::8, 0], expected)
+    with pytest.raises(ValueError, match="curve"):
+        frame.preview(curve="unknown")
+
+
+@pytest.mark.parametrize("fmt,maximum", [("bgr24", 255), ("rgb48le", 65535)])
+def test_ordered_dither(tmp_path, fmt, maximum):
+    path = tmp_path / "dither.mkv"
+    chart = np.full((17, 19, 3), 0.5, dtype=np.float16)
+    chart[-1, :2] = [0, 1, 0], [1, 0, 0]
+    with ff.VideoWriter(
+        path, width=19, height=17, fps=25, format=fmt, color=ff.color.LINEAR_SRGB
+    ) as w:
+        w.write_linear(chart, dither=True)
+        w.write_linear(chart)
+    with ff.VideoReader(path) as reader:
+        first, second = reader
+    rgb = "rgb24" if maximum == 255 else "rgb48le"
+    pixels = first.numpy(rgb)
+    assert pixels[:16, :16].mean() == maximum / 2
+    np.testing.assert_array_equal(pixels[-1, :2], [[0, maximum, 0], [maximum, 0, 0]])
+    assert np.all(second.numpy(rgb)[:16] == (maximum + 1) // 2)
+    preview = second.preview(curve="clip", dither=True)
+    np.testing.assert_array_equal(preview, second.preview(curve="clip", dither=True))
+    assert set(np.unique(preview[:16])) == {187, 188}
+    assert np.all(preview[:16] == preview[:16, :, :1])
+
+
+def test_dynamic_hdr_side_data(tmp_path):
+    if "libx265" not in subprocess.check_output(["ffmpeg", "-hide_banner", "-encoders"], text=True):
+        pytest.skip("HEVC encoder unavailable")
+    stream = subprocess.check_output(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=s=64x64",
+            "-frames:v",
+            "1",
+            "-c:v",
+            "libx265",
+            "-x265-params",
+            "log-level=error:pools=none:info=0",
+            "-f",
+            "hevc",
+            "-",
+        ]
+    )
+    # HEVC prefix SEI, registered T.35 (B5 003C 0001 04), ST 2094-40 v1.
+    # One window, 1000-nit target, MaxSCL and average MaxRGB all 0.1.
+    sei = bytes.fromhex("000001 4e01 0416 b5003c000104 0140001f404e202710138809c400000300 80")
+    idr = re.search(rb"\x00\x00\x01[\x26\x28]", stream).start()
+    path = tmp_path / "dynamic.hevc"
+    path.write_bytes(stream[:idr] + sei + stream[idr:])
+    with ff.VideoReader(path) as source:
+        frame = source.read()
+    assert frame.dynamic_hdr == {"hdr10_plus"}
+    assert frame.hdr_metadata is None

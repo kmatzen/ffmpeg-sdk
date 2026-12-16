@@ -30,6 +30,7 @@ class Frame {
         checked(ffir_frame_signal(handle.get(), &result));
         return result;
     }
+    int dynamic_hdr() const { return checked(ffir_frame_dynamic_hdr(handle.get())); }
     const uint8_t *plane(int index, int &stride) const {
         return ffir_frame_plane(handle.get(), index, &stride);
     }

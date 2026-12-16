@@ -137,6 +137,7 @@ def library():
     bind("reader_close", None, ptr)
     bind("frame_retain", ptr, ptr)
     bind("frame_release", None, ptr)
+    bind("frame_dynamic_hdr", number, ptr)
     bind("frame_hdr", number, ptr, ct.POINTER(HDRInfo))
     bind("frame_format", string, ptr)
     bind("frame_plane", ptr, ptr, number, ct.POINTER(number))
