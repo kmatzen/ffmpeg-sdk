@@ -47,7 +47,8 @@ jobs:
   linux:
     needs: package
     runs-on: ubuntu-latest
-    container: python:3.12-trixie
+    # Use the Docker Official Image on ECR to avoid Docker Hub rate limits on shared runners.
+    container: public.ecr.aws/docker/library/python:3.12-trixie
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
