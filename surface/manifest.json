@@ -1,0 +1,167 @@
+{
+  "schema_version": 1,
+  "build": {
+    "ffmpeg_version": "9.1",
+    "version_line": "ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers",
+    "config_flags": "--prefix=/opt/homebrew/Cellar/ffmpeg/9.1_1 --enable-shared --enable-pthreads --enable-version3 --cc=clang --host-cflags= --host-ldflags= --enable-ffplay --enable-gpl --enable-libsvtav1 --enable-libopus --enable-libx264 --enable-libmp3lame --enable-libdav1d --enable-libvmaf --enable-libvpx --enable-libx265 --enable-openssl --disable-vulkan --enable-videotoolbox --enable-audiotoolbox --disable-libxcb --disable-xlib --enable-neon",
+    "config_hash": "sha256:c42b8134be6f1057"
+  },
+  "probe": {
+    "ffmpeg": "9.1",
+    "libs": [
+      "libavutil 4002660",
+      "libavcodec 4135012",
+      "libavformat 4132964",
+      "libavfilter 788580",
+      "libavdevice 4130148",
+      "libswscale 656740"
+    ]
+  },
+  "census_fingerprint": "sha256:61b8c5ec8a23a076",
+  "objects": 1800,
+  "objects_per_kind": {
+    "class": 5,
+    "decoder": 532,
+    "demuxer": 369,
+    "encoder": 191,
+    "filter": 483,
+    "muxer": 188,
+    "protocol": 32
+  },
+  "options": 110518,
+  "distinct_class_options": 4805,
+  "consts": 4502,
+  "attached_consts": 4558,
+  "orphan_consts": 0,
+  "orphan_examples": [],
+  "objects_without_options": 1,
+  "options_with_default": 45517,
+  "options_with_range": 101962,
+  "options_with_enum": 31676,
+  "opaque_options": 19,
+  "opaque_cap": 80,
+  "index_shards": 1800,
+  "opaque_examples": [
+    {
+      "object": "class/AVCodecContext",
+      "option": "AVCodecContext",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/012v",
+      "option": "012v",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/4xm",
+      "option": "4xm",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/8bps",
+      "option": "8bps",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/8svx_exp",
+      "option": "8svx_exp",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/8svx_fib",
+      "option": "8svx_fib",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/aac",
+      "option": "aac",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/aac_at",
+      "option": "aac_at",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/aac_fixed",
+      "option": "aac_fixed",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/aac_latm",
+      "option": "aac_latm",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/aasc",
+      "option": "aasc",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/ac3",
+      "option": "ac3",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/ac3_at",
+      "option": "ac3_at",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/ac3_fixed",
+      "option": "ac3_fixed",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/acelp.kelvin",
+      "option": "acelp.kelvin",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/adpcm_4xm",
+      "option": "adpcm_4xm",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/adpcm_adx",
+      "option": "adpcm_adx",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/adpcm_afc",
+      "option": "adpcm_afc",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/adpcm_agm",
+      "option": "adpcm_agm",
+      "type": "UNKNOWN"
+    },
+    {
+      "object": "decoder/adpcm_aica",
+      "option": "adpcm_aica",
+      "type": "UNKNOWN"
+    }
+  ],
+  "type_histogram": {
+    "int": 61145,
+    "flags": 10634,
+    "float": 10010,
+    "int64": 8503,
+    "string": 6248,
+    "bool": 4456,
+    "rational": 2935,
+    "image_size": 862,
+    "chlayout": 769,
+    "dict": 753,
+    "UNKNOWN": 742,
+    "pixel_fmt": 734,
+    "sample_fmt": 731,
+    "duration": 694,
+    "binary": 619,
+    "double": 481,
+    "video_rate": 159,
+    "color": 38,
+    "uint": 5
+  }
+}

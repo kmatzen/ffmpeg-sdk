@@ -1,0 +1,26 @@
+{
+  "inputs": [
+    {
+      "id": "in0",
+      "url": "in.mp4"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "out0",
+      "url": "o.mp4",
+      "streams": [
+        {
+          "source": {
+            "select": {
+              "kind": "media",
+              "file": "in0",
+              "media": "midi"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "ir_version": "1.0.0"
+}

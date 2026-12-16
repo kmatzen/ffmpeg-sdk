@@ -1,0 +1,51 @@
+{
+  "inputs": [
+    {
+      "id": "in0",
+      "url": "in.mp4"
+    }
+  ],
+  "graphs": [
+    {
+      "id": "g0",
+      "nodes": [
+        {
+          "kind": "decode",
+          "id": "d0",
+          "input": "in0",
+          "select": {
+            "kind": "media",
+            "file": "in0",
+            "media": "video"
+          }
+        },
+        {
+          "kind": "filter",
+          "id": "d0",
+          "filter": "scale",
+          "options": {
+            "w": "640"
+          }
+        }
+      ],
+      "links": []
+    }
+  ],
+  "outputs": [
+    {
+      "id": "out0",
+      "url": "o.mp4",
+      "streams": [
+        {
+          "source": {
+            "select": {
+              "kind": "all",
+              "file": "in0"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "ir_version": "1.0.0"
+}

@@ -1,0 +1,20 @@
+{
+  "inputs": [
+    {
+      "id": "in0",
+      "url": "in.mp4"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "out0",
+      "url": "o.mp4",
+      "streams": [
+        {
+          "codec": "libx264"
+        }
+      ]
+    }
+  ],
+  "ir_version": "1.0.0"
+}

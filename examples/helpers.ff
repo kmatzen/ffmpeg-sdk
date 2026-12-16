@@ -1,0 +1,12 @@
+# Shared layout helpers importable from other .ff pipelines via `import "./helpers.ff"`
+
+fn bordered_inset(stream: Video, width: Int = 320, border: Int = 4, color: String = white) -> Video {
+  stream
+    |> scale(width, -2)
+    |> pad(iw + 2*border, ih + 2*border, border, border, color: color)
+}
+
+fn pip(bg: Video, fg: Video, width: Int = 320, border: Int = 4, margin: Int = 16) -> Video {
+  inset = bordered_inset(fg, width: width, border: border)
+  bg // inset @ (W - w - margin, margin)
+}

@@ -1,0 +1,47 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ffmpeg-sdk"
+version = "0.1.0"
+description = "Typed, validated Python SDK for ffmpeg backed by build introspection and a serializable pipeline IR"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "jsonschema>=4.20",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+ffmpeg-sdk = "ffmpeg_sdk.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["ffmpeg_sdk", "runtime", "tools"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"ir/ir.schema.json" = "ir/ir.schema.json"
+"ledger/ledger.json" = "ledger/ledger.json"
+"surface/manifest.json" = "surface/manifest.json"
+"tools/av_probe.c" = "tools/av_probe.c"
+"tools/build_probe.sh" = "tools/build_probe.sh"
+"c/ffir.h" = "c/ffir.h"
+"c/ffir_internal.h" = "c/ffir_internal.h"
+"c/ffir_json.h" = "c/ffir_json.h"
+"c/ffir_json.c" = "c/ffir_json.c"
+"c/ffir.c" = "c/ffir.c"
+"c/ffir_exec.c" = "c/ffir_exec.c"
+"c/ffir_cli.c" = "c/ffir_cli.c"
+"c/build.sh" = "c/build.sh"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"

@@ -1,0 +1,1049 @@
+{
+  "transcode-264": {
+    "id": "transcode-264",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "libx264",
+      "aac"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "copy-remux": {
+    "id": "copy-remux",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "copy"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "seek-input": {
+    "id": "seek-input",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "libx264"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "clip.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "overlay-logo": {
+    "id": "overlay-logo",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "copy"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "faststart": {
+    "id": "faststart",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "copy"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "audio-only": {
+    "id": "audio-only",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "libmp3lame"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp3"
+    ],
+    "stderr_tail": ""
+  },
+  "seek-output": {
+    "id": "seek-output",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "libx264"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "clip.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "seek-both": {
+    "id": "seek-both",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "libx264",
+      "aac"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "clip.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "thumbnail": {
+    "id": "thumbnail",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "thumb.jpg"
+    ],
+    "stderr_tail": ""
+  },
+  "image-seq": {
+    "id": "image-seq",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "libx264"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "pipe-out": {
+    "id": "pipe-out",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "<stdout>"
+    ],
+    "stderr_tail": ""
+  },
+  "scale-crf": {
+    "id": "scale-crf",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "libx264",
+      "copy"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "fps-drop": {
+    "id": "fps-drop",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "libx264"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "preview.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "gif-palette": {
+    "id": "gif-palette",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.gif"
+    ],
+    "stderr_tail": ""
+  },
+  "overlay-graph": {
+    "id": "overlay-graph",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "libx264"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "watermark-text": {
+    "id": "watermark-text",
+    "verdict": "skipped",
+    "reason": "this build has no drawtext",
+    "gaps": 0
+  },
+  "subtitle-burn": {
+    "id": "subtitle-burn",
+    "verdict": "skipped",
+    "reason": "this build has no subtitles",
+    "gaps": 0
+  },
+  "map-selected": {
+    "id": "map-selected",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "copy"
+    ],
+    "verdict": "identical_media",
+    "reason": "muxer nondeterminism in out.mkv (headers carry a timestamp)",
+    "files": [
+      "out.mkv"
+    ],
+    "stderr_tail": ""
+  },
+  "map-drop-audio": {
+    "id": "map-drop-audio",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "copy"
+    ],
+    "verdict": "identical_media",
+    "reason": "muxer nondeterminism in out.mkv (headers carry a timestamp)",
+    "files": [
+      "out.mkv"
+    ],
+    "stderr_tail": ""
+  },
+  "map-metadata-strip": {
+    "id": "map-metadata-strip",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "copy"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "clean.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "metadata-tags": {
+    "id": "metadata-tags",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "copy"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "bsf-annexb": {
+    "id": "bsf-annexb",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "copy"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.ts"
+    ],
+    "stderr_tail": ""
+  },
+  "bsf-aac": {
+    "id": "bsf-aac",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "copy"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "hls": {
+    "id": "hls",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "libx264"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.m3u8",
+      "seg-000.ts",
+      "seg-001.ts",
+      "seg-002.ts",
+      "seg-003.ts",
+      "seg-004.ts",
+      "seg-005.ts",
+      "seg-006.ts",
+      "seg-007.ts",
+      "seg-008.ts",
+      "seg-009.ts",
+      "seg-010.ts",
+      "seg-011.ts",
+      "seg-012.ts",
+      "seg-013.ts",
+      "seg-014.ts",
+      "seg-015.ts",
+      "seg-016.ts",
+      "seg-017.ts",
+      "seg-018.ts"
+    ],
+    "stderr_tail": ""
+  },
+  "two-pass": {
+    "id": "two-pass",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "libx264"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "pass-0.log",
+      "pass-0.log.mbtree"
+    ],
+    "stderr_tail": ""
+  },
+  "cbr-vbv": {
+    "id": "cbr-vbv",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "libx264",
+      "aac"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "videotoolbox": {
+    "id": "videotoolbox",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "h264_videotoolbox",
+      "copy"
+    ],
+    "verdict": "identical_media",
+    "reason": "muxer nondeterminism in out.mp4 (headers carry a timestamp)",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "nvenc": {
+    "id": "nvenc",
+    "verdict": "skipped",
+    "reason": "this build has no h264_nvenc, h264_cuvid",
+    "gaps": 0
+  },
+  "webm-vp9": {
+    "id": "webm-vp9",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "libvpx-vp9"
+    ],
+    "verdict": "identical_media",
+    "reason": "muxer nondeterminism in out.webm (headers carry a timestamp)",
+    "files": [
+      "out.webm"
+    ],
+    "stderr_tail": ""
+  },
+  "av1-svt": {
+    "id": "av1-svt",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "libsvtav1",
+      "libopus"
+    ],
+    "verdict": "identical_media",
+    "reason": "muxer nondeterminism in out.mkv (headers carry a timestamp)",
+    "files": [
+      "out.mkv"
+    ],
+    "stderr_tail": "ig]: BRC mode / rate factor \t\t\t\t\t: CRF / 30.00 \nSvt[info]: SVT [config]: AQ mode / Variance Boost \t\t\t\t\t: 2 / 0\nSvt[info]: SVT [config]: sharpness / luminance-based QP bias \t\t\t\t: 0 / 0\nSvt[info]: SVT [config]: QP scale compress strength \t\t\t\t\t: 0\nSvt[info]: -------------------------------------------\n"
+  },
+  "loudnorm": {
+    "id": "loudnorm",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.wav"
+    ],
+    "stderr_tail": ""
+  },
+  "concat-demux": {
+    "id": "concat-demux",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "copy"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "concat-filter": {
+    "id": "concat-filter",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "libx264",
+      "aac"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "fade-in-out": {
+    "id": "fade-in-out",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "libx264"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "progress": {
+    "id": "progress",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "libx264"
+    ],
+    "verdict": "identical_bytes",
+    "reason": " (progress telemetry excluded: wall-clock by design)",
+    "files": [
+      "out.mp4",
+      "progress.txt"
+    ],
+    "stderr_tail": ""
+  },
+  "stream-loop": {
+    "id": "stream-loop",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "copy",
+      "aac"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "rate-push": {
+    "id": "rate-push",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "libx264"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [],
+    "stderr_tail": ""
+  },
+  "normalize-loudnorm-2pass": {
+    "id": "normalize-loudnorm-2pass",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "pcm_s24le"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.wav"
+    ],
+    "stderr_tail": ""
+  },
+  "deinterlace-qc": {
+    "id": "deinterlace-qc",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "libx264",
+      "copy"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "multi-out": {
+    "id": "multi-out",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "libx264",
+      "aac"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "hd.mp4",
+      "sd.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "concat-demuxer": {
+    "id": "concat-demuxer",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "copy"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "frame-seq-encode": {
+    "id": "frame-seq-encode",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "libx264"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "seq.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "frame-seq-decode": {
+    "id": "frame-seq-decode",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out0001.png",
+      "out0002.png",
+      "out0003.png",
+      "out0004.png",
+      "out0005.png",
+      "out0006.png",
+      "out0007.png",
+      "out0008.png",
+      "out0009.png",
+      "out0010.png",
+      "out0011.png",
+      "out0012.png",
+      "out0013.png",
+      "out0014.png",
+      "out0015.png",
+      "out0016.png",
+      "out0017.png",
+      "out0018.png",
+      "out0019.png",
+      "out0020.png",
+      "out0021.png",
+      "out0022.png",
+      "out0023.png",
+      "out0024.png",
+      "out0025.png",
+      "out0026.png",
+      "out0027.png",
+      "out0028.png",
+      "out0029.png",
+      "out0030.png",
+      "out0031.png",
+      "out0032.png",
+      "out0033.png",
+      "out0034.png",
+      "out0035.png",
+      "out0036.png",
+      "out0037.png",
+      "out0038.png",
+      "out0039.png",
+      "out0040.png",
+      "out0041.png",
+      "out0042.png",
+      "out0043.png",
+      "out0044.png",
+      "out0045.png",
+      "out0046.png",
+      "out0047.png",
+      "out0048.png",
+      "out0049.png",
+      "out0050.png",
+      "out0051.png",
+      "out0052.png",
+      "out0053.png",
+      "out0054.png",
+      "out0055.png",
+      "out0056.png",
+      "out0057.png",
+      "out0058.png",
+      "out0059.png",
+      "out0060.png",
+      "out0061.png",
+      "out0062.png",
+      "out0063.png",
+      "out0064.png",
+      "out0065.png",
+      "out0066.png",
+      "out0067.png",
+      "out0068.png",
+      "out0069.png",
+      "out0070.png",
+      "out0071.png",
+      "out0072.png",
+      "out0073.png",
+      "out0074.png",
+      "out0075.png",
+      "out0076.png",
+      "out0077.png",
+      "out0078.png",
+      "out0079.png",
+      "out0080.png",
+      "out0081.png",
+      "out0082.png",
+      "out0083.png",
+      "out0084.png",
+      "out0085.png",
+      "out0086.png",
+      "out0087.png",
+      "out0088.png",
+      "out0089.png",
+      "out0090.png",
+      "out0091.png",
+      "out0092.png",
+      "out0093.png",
+      "out0094.png",
+      "out0095.png",
+      "out0096.png",
+      "out0097.png",
+      "out0098.png",
+      "out0099.png",
+      "out0100.png",
+      "out0101.png",
+      "out0102.png",
+      "out0103.png",
+      "out0104.png",
+      "out0105.png",
+      "out0106.png",
+      "out0107.png",
+      "out0108.png",
+      "out0109.png",
+      "out0110.png",
+      "out0111.png",
+      "out0112.png",
+      "out0113.png",
+      "out0114.png",
+      "out0115.png",
+      "out0116.png",
+      "out0117.png",
+      "out0118.png",
+      "out0119.png",
+      "out0120.png",
+      "out0121.png",
+      "out0122.png",
+      "out0123.png",
+      "out0124.png",
+      "out0125.png",
+      "out0126.png",
+      "out0127.png",
+      "out0128.png",
+      "out0129.png",
+      "out0130.png",
+      "out0131.png",
+      "out0132.png",
+      "out0133.png",
+      "out0134.png",
+      "out0135.png",
+      "out0136.png",
+      "out0137.png",
+      "out0138.png",
+      "out0139.png",
+      "out0140.png",
+      "out0141.png",
+      "out0142.png",
+      "out0143.png",
+      "out0144.png",
+      "out0145.png",
+      "out0146.png",
+      "out0147.png",
+      "out0148.png",
+      "out0149.png",
+      "out0150.png"
+    ],
+    "stderr_tail": ""
+  },
+  "pip-overlay": {
+    "id": "pip-overlay",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "libx264",
+      "copy"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "drawtext-escapes": {
+    "id": "drawtext-escapes",
+    "verdict": "skipped",
+    "reason": "this build has no drawtext",
+    "gaps": 0
+  },
+  "chromakey-composite": {
+    "id": "chromakey-composite",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "libx264"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "amix-two-sources": {
+    "id": "amix-two-sources",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "copy",
+      "aac"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "apad-shortest": {
+    "id": "apad-shortest",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "libx264",
+      "aac"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "trim-retime": {
+    "id": "trim-retime",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "libx264"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "scene-select-null": {
+    "id": "scene-select-null",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [],
+    "stderr_tail": ""
+  },
+  "xstack-2x2": {
+    "id": "xstack-2x2",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "libx264"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "tonemap-hdr": {
+    "id": "tonemap-hdr",
+    "verdict": "skipped",
+    "reason": "this build has no zscale",
+    "gaps": 0
+  },
+  "letterbox-pad": {
+    "id": "letterbox-pad",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "copy"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "downmix-51": {
+    "id": "downmix-51",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "copy"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "strip-metadata": {
+    "id": "strip-metadata",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "copy"
+    ],
+    "verdict": "identical_media",
+    "reason": "muxer nondeterminism in out.mkv (headers carry a timestamp)",
+    "files": [
+      "out.mkv"
+    ],
+    "stderr_tail": ""
+  },
+  "disposition-flags": {
+    "id": "disposition-flags",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "copy"
+    ],
+    "verdict": "identical_media",
+    "reason": "muxer nondeterminism in out.mkv (headers carry a timestamp)",
+    "files": [
+      "out.mkv"
+    ],
+    "stderr_tail": ""
+  },
+  "hls-delete-segments": {
+    "id": "hls-delete-segments",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "libx264",
+      "aac"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.m3u8",
+      "seg001.ts",
+      "seg002.ts",
+      "seg003.ts",
+      "seg004.ts",
+      "seg005.ts",
+      "seg006.ts",
+      "seg007.ts"
+    ],
+    "stderr_tail": ""
+  },
+  "dash-templated": {
+    "id": "dash-templated",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "libx264",
+      "aac"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "chunk-stream0-00001.m4s",
+      "chunk-stream0-00002.m4s",
+      "chunk-stream0-00003.m4s",
+      "chunk-stream0-00004.m4s",
+      "chunk-stream0-00005.m4s",
+      "chunk-stream0-00006.m4s",
+      "chunk-stream0-00007.m4s",
+      "chunk-stream0-00008.m4s",
+      "chunk-stream1-00001.m4s",
+      "chunk-stream1-00002.m4s",
+      "chunk-stream1-00003.m4s",
+      "chunk-stream1-00004.m4s",
+      "chunk-stream1-00005.m4s",
+      "chunk-stream1-00006.m4s",
+      "chunk-stream1-00007.m4s",
+      "chunk-stream1-00008.m4s",
+      "chunk-stream1-00009.m4s",
+      "chunk-stream1-00010.m4s",
+      "chunk-stream1-00011.m4s",
+      "chunk-stream1-00012.m4s",
+      "chunk-stream1-00013.m4s",
+      "chunk-stream1-00014.m4s",
+      "chunk-stream1-00015.m4s",
+      "chunk-stream1-00016.m4s",
+      "chunk-stream1-00017.m4s",
+      "chunk-stream1-00018.m4s",
+      "chunk-stream1-00019.m4s",
+      "init-stream0.m4s",
+      "init-stream1.m4s",
+      "out.mpd"
+    ],
+    "stderr_tail": ""
+  },
+  "volumedetect-null": {
+    "id": "volumedetect-null",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [],
+    "stderr_tail": ""
+  },
+  "videotoolbox-hw": {
+    "id": "videotoolbox-hw",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "h264_videotoolbox",
+      "copy"
+    ],
+    "verdict": "identical_media",
+    "reason": "muxer nondeterminism in out.mp4 (headers carry a timestamp)",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "subtitle-extract": {
+    "id": "subtitle-extract",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "text"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.srt"
+    ],
+    "stderr_tail": ""
+  },
+  "decoder-force": {
+    "id": "decoder-force",
+    "gaps": [],
+    "argv_equal": false,
+    "codecs": [
+      "h264",
+      "libx264"
+    ],
+    "verdict": "identical_bytes",
+    "reason": "",
+    "files": [
+      "out.mp4"
+    ],
+    "stderr_tail": ""
+  },
+  "decoder-force-audio": {
+    "id": "decoder-force-audio",
+    "gaps": [],
+    "argv_equal": true,
+    "codecs": [
+      "aac",
+      "flac"
+    ],
+    "verdict": "identical_media",
+    "reason": "muxer nondeterminism in out.mka (headers carry a timestamp)",
+    "files": [
+      "out.mka"
+    ],
+    "stderr_tail": ""
+  }
+}

@@ -1,0 +1,2 @@
+Unrecognized option 'nosuchoption'.
+Error splitting the argument list: Option not found

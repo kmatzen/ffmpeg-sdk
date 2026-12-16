@@ -1,0 +1,363 @@
+"""Command-line interface for ffmpeg-sdk.
+
+Commands:
+    ffmpeg-sdk check     <FILE.ff | --ir FILE | -- ffmpeg ...>   Validate in ~25 ms before encoding
+    ffmpeg-sdk compile   <FILE.ff | --ir FILE | -- ffmpeg ...>   Print the compiled ffmpeg command
+    ffmpeg-sdk decompile <--ir FILE | -- ffmpeg ...>             Decompile ffmpeg CLI or IR into .ff
+    ffmpeg-sdk graph     <FILE.ff | --ir FILE | -- ffmpeg ...>   Render pipeline DAG (ascii|mermaid|dot)
+    ffmpeg-sdk parse     <FILE.ff | -- ffmpeg ...>               Emit Pipeline IR JSON
+    ffmpeg-sdk run       <FILE.ff | --ir FILE | -- ffmpeg ...>   Validate and execute with typed receipt
+    ffmpeg-sdk lsp                                               Start the .ff Language Server on stdio
+    ffmpeg-sdk caps      [--kind KIND]                           List codecs/filters/formats in this build
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from ffmpeg_sdk.decompile import decompile_ir
+from ffmpeg_sdk.dsl import DSLEvalError, DSLSyntaxError, load_dsl
+from ffmpeg_sdk.pipeline import Pipeline, capabilities
+
+
+def _parse_set_params(items: list[str] | None) -> dict[str, str]:
+    params: dict[str, str] = {}
+    for item in items or []:
+        if "=" not in item:
+            raise SystemExit(f"Invalid --set value {item!r}: expected KEY=VALUE.")
+        k, v = item.split("=", 1)
+        params[k.strip()] = v
+    return params
+
+
+def _load_pipeline(
+    ir_path: str | None,
+    cmd: list[str],
+    *,
+    set_items: list[str] | None = None,
+) -> Pipeline:
+    params = _parse_set_params(set_items)
+    tokens = list(cmd)
+    explicit_dash = bool(tokens and tokens[0] == "--")
+    if explicit_dash:
+        tokens = tokens[1:]
+
+    if ir_path and tokens:
+        raise SystemExit("Pass either --ir FILE, a .ff file, or an ffmpeg command — not multiple.")
+    if ir_path:
+        return Pipeline.from_json(Path(ir_path))
+    if not tokens:
+        raise SystemExit("Provide a .ff file, --ir FILE, or an ffmpeg command after --.")
+
+    if not explicit_dash and len(tokens) == 1:
+        p = Path(tokens[0])
+        if p.suffix == ".ff":
+            try:
+                return load_dsl(p, params=params)
+            except (DSLSyntaxError, DSLEvalError) as exc:
+                raise SystemExit(str(exc)) from exc
+        if p.suffix == ".json" and p.exists():
+            return Pipeline.from_json(p)
+
+    return Pipeline.from_cli(tokens)
+
+
+def _cmd_parse(args: argparse.Namespace) -> int:
+    pipe = _load_pipeline(None, args.cmd, set_items=args.set)
+    if args.output:
+        Path(args.output).write_text(pipe.to_json() + "\n", encoding="utf-8")
+    else:
+        print(pipe.to_json())
+    if pipe.gaps:
+        print(f"# gaps: {', '.join(pipe.gaps)}", file=sys.stderr)
+    return 0
+
+
+def _cmd_compile(args: argparse.Namespace) -> int:
+    pipe = _load_pipeline(args.ir, args.cmd, set_items=args.set)
+    if not args.no_check:
+        report = pipe.check(raise_on_error=False)
+        if not report.ok:
+            print(report, file=sys.stderr)
+            return 1
+    if args.json:
+        print(json.dumps(pipe.to_argv(include_ffmpeg=True), indent=2))
+    else:
+        print(pipe.to_shell())
+    return 0
+
+
+def _cmd_decompile(args: argparse.Namespace) -> int:
+    pipe = _load_pipeline(args.ir, args.cmd, set_items=None)
+    code = decompile_ir(pipe.to_ir())
+    if args.output:
+        Path(args.output).write_text(code, encoding="utf-8")
+    else:
+        print(code, end="")
+    return 0
+
+
+def _cmd_check(args: argparse.Namespace) -> int:
+    pipe = _load_pipeline(args.ir, args.cmd, set_items=args.set)
+    report = pipe.check(
+        preflight=not args.no_preflight,
+        probe_inputs=args.probe_inputs,
+        raise_on_error=False,
+    )
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "ok": report.ok,
+                    "schema_errors": report.schema_errors,
+                    "surface_errors": report.surface_errors,
+                    "surface_notes": report.surface_notes,
+                    "preflight_errors": report.preflight_errors,
+                    "input_errors": report.input_errors,
+                    "probed_inputs": {
+                        k: {
+                            "path": v.path,
+                            "duration": v.duration,
+                            "width": v.width,
+                            "height": v.height,
+                            "fps": v.fps,
+                            "video_tracks": v.video_tracks,
+                            "audio_tracks": v.audio_tracks,
+                        }
+                        for k, v in report.probed_inputs.items()
+                    },
+                    "preflight_ms": report.preflight_ms,
+                    "gaps": report.gaps,
+                },
+                indent=2,
+            )
+        )
+    else:
+        print(report)
+        for note in report.surface_notes:
+            print(f"  [note] {note}")
+    return 0 if report.ok else 1
+
+
+def _cmd_graph(args: argparse.Namespace) -> int:
+    pipe = _load_pipeline(args.ir, args.cmd, set_items=args.set)
+    if args.format == "mermaid":
+        rendered = pipe.to_mermaid()
+    elif args.format == "dot":
+        rendered = pipe.to_dot()
+    else:
+        rendered = pipe.to_ascii()
+    if args.output:
+        Path(args.output).write_text(rendered, encoding="utf-8")
+    else:
+        print(rendered, end="")
+    return 0
+
+
+def _cmd_lsp(_args: argparse.Namespace) -> int:
+    from ffmpeg_sdk.lsp import run_stdio_server
+
+    return run_stdio_server()
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    pipe = _load_pipeline(args.ir, args.cmd, set_items=args.set)
+    if not args.no_check:
+        report = pipe.check(probe_inputs=args.probe_inputs, raise_on_error=False)
+        if not report.ok:
+            print(report, file=sys.stderr)
+            return 2
+
+    def _on_progress(p: object) -> None:
+        if args.quiet:
+            return
+        sec = getattr(p, "seconds", None)
+        speed = getattr(p, "speed", None)
+        frame = getattr(p, "frame", None)
+        t_str = f"{sec:.2f}s" if sec is not None else "?"
+        s_str = f"{speed}x" if speed is not None else "?"
+        print(f"frame={frame} time={t_str} speed={s_str}", file=sys.stderr)
+
+    receipt = pipe.run(
+        backend=args.backend,
+        check=False,
+        workdir=args.workdir,
+        overwrite=not args.no_overwrite,
+        on_progress=None if args.quiet else _on_progress,
+    )
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "ok": receipt.ok,
+                    "exit_codes": receipt.exit_codes,
+                    "files": receipt.files,
+                    "partial": receipt.partial,
+                    "seconds": receipt.seconds,
+                    "argvs": receipt.argvs,
+                    "error": str(receipt.report) if receipt.report else None,
+                },
+                indent=2,
+            )
+        )
+    elif receipt.ok:
+        print(f"ok ({receipt.seconds:.2f}s): {', '.join(receipt.files) or '(no files)'}")
+    else:
+        print(f"failed (exit {receipt.exit_codes}):", file=sys.stderr)
+        if receipt.report:
+            print(receipt.report, file=sys.stderr)
+        if receipt.partial:
+            print(f"partial files: {', '.join(receipt.partial)}", file=sys.stderr)
+    return 0 if receipt.ok else 1
+
+
+def _cmd_caps(args: argparse.Namespace) -> int:
+    caps = capabilities()
+    if args.kind:
+        items = caps.get(args.kind)
+        if items is None:
+            valid = ", ".join(sorted(caps))
+            raise SystemExit(f"Unknown kind {args.kind!r}. Choose from: {valid}")
+        if args.json:
+            print(json.dumps(items, indent=2))
+        else:
+            for item in items:
+                print(item)
+        return 0
+    if args.json:
+        print(json.dumps(caps, indent=2))
+    else:
+        for kind, items in sorted(caps.items()):
+            print(f"{kind:<12s} {len(items)}")
+    return 0
+
+
+def _add_set_arg(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--set",
+        action="append",
+        metavar="KEY=VALUE",
+        help="Bind a $KEY parameter inside a .ff file (repeatable)",
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="ffmpeg-sdk",
+        description="Typed validation, .ff pipe DSL, IR parsing, and structured execution for ffmpeg.",
+    )
+    sub = parser.add_subparsers(dest="subcommand", required=True)
+
+    p_parse = sub.add_parser(
+        "parse", help="Compile a .ff file or parse an ffmpeg command into Pipeline IR JSON"
+    )
+    p_parse.add_argument("-o", "--output", help="Write IR JSON to file instead of stdout")
+    _add_set_arg(p_parse)
+    p_parse.add_argument("cmd", nargs="*", help=".ff file or ffmpeg command after --")
+    p_parse.set_defaults(func=_cmd_parse)
+
+    p_compile = sub.add_parser(
+        "compile", help="Compile a .ff file or IR JSON into a shell-ready ffmpeg command"
+    )
+    p_compile.add_argument("--ir", help="Path to a Pipeline IR JSON file")
+    p_compile.add_argument(
+        "--no-check", action="store_true", help="Skip validation before printing"
+    )
+    p_compile.add_argument("--json", action="store_true", help="Emit argv list as JSON")
+    _add_set_arg(p_compile)
+    p_compile.add_argument("cmd", nargs="*", help=".ff file or ffmpeg command after --")
+    p_compile.set_defaults(func=_cmd_compile)
+
+    p_decompile = sub.add_parser(
+        "decompile", help="Decompile an existing ffmpeg command or IR JSON into readable .ff source"
+    )
+    p_decompile.add_argument("--ir", help="Path to a Pipeline IR JSON file")
+    p_decompile.add_argument("-o", "--output", help="Write .ff source to file instead of stdout")
+    p_decompile.add_argument("cmd", nargs="*", help="ffmpeg command after --")
+    p_decompile.set_defaults(func=_cmd_decompile)
+
+    p_check = sub.add_parser(
+        "check", help="Validate a .ff file, IR file, or ffmpeg command before encoding"
+    )
+    p_check.add_argument("--ir", help="Path to a Pipeline IR JSON file")
+    p_check.add_argument("--no-preflight", action="store_true", help="Skip live libav* check")
+    p_check.add_argument(
+        "--probe-inputs",
+        action="store_true",
+        help="Probe real input files on disk via ffprobe (missing files, tracks, seek bounds)",
+    )
+    p_check.add_argument("--json", action="store_true", help="Emit machine-readable JSON report")
+    _add_set_arg(p_check)
+    p_check.add_argument("cmd", nargs="*", help=".ff file or ffmpeg command after --")
+    p_check.set_defaults(func=_cmd_check)
+
+    p_graph = sub.add_parser(
+        "graph", help="Render a pipeline DAG diagram (ascii, mermaid, or Graphviz dot)"
+    )
+    p_graph.add_argument("--ir", help="Path to a Pipeline IR JSON file")
+    p_graph.add_argument(
+        "--format",
+        choices=("ascii", "mermaid", "dot"),
+        default="ascii",
+        help="Diagram output format (default: ascii)",
+    )
+    p_graph.add_argument("-o", "--output", help="Write diagram to file instead of stdout")
+    _add_set_arg(p_graph)
+    p_graph.add_argument("cmd", nargs="*", help=".ff file or ffmpeg command after --")
+    p_graph.set_defaults(func=_cmd_graph)
+
+    p_lsp = sub.add_parser("lsp", help="Start the .ff Language Server (JSON-RPC over stdio)")
+    p_lsp.set_defaults(func=_cmd_lsp)
+
+    p_run = sub.add_parser(
+        "run", help="Validate and execute a .ff file, IR file, or ffmpeg command"
+    )
+    p_run.add_argument("--ir", help="Path to a Pipeline IR JSON file")
+    p_run.add_argument(
+        "--backend",
+        choices=("cli", "libav"),
+        default="cli",
+        help="Execution backend: 'cli' (ffmpeg binary, default) or 'libav' (C libav* worker)",
+    )
+    p_run.add_argument(
+        "--probe-inputs",
+        action="store_true",
+        help="Probe real input files via ffprobe before running",
+    )
+    p_run.add_argument("--workdir", help="Directory for outputs and scratch files")
+    p_run.add_argument("--no-check", action="store_true", help="Skip pre-run validation")
+    p_run.add_argument("--no-overwrite", action="store_true", help="Do not add -y")
+    p_run.add_argument("-q", "--quiet", action="store_true", help="Suppress progress output")
+    p_run.add_argument("--json", action="store_true", help="Emit machine-readable JSON receipt")
+    _add_set_arg(p_run)
+    p_run.add_argument("cmd", nargs="*", help=".ff file or ffmpeg command after --")
+    p_run.set_defaults(func=_cmd_run)
+
+    p_caps = sub.add_parser("caps", help="Inspect codecs, filters, and formats in this build")
+    p_caps.add_argument("--kind", help="List items of one kind (encoder, filter, muxer, ...)")
+    p_caps.add_argument("--json", action="store_true", help="Emit JSON")
+    p_caps.set_defaults(func=_cmd_caps)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    raw = list(sys.argv[1:] if argv is None else argv)
+    # Split on `--` so options after a .ff path parse normally while `-- ffmpeg ...` stays raw.
+    if "--" in raw:
+        idx = raw.index("--")
+        head, tail = raw[:idx], raw[idx:]
+    else:
+        head, tail = raw, []
+    parser = build_parser()
+    args = parser.parse_args(head)
+    if tail:
+        args.cmd = [*getattr(args, "cmd", []), *tail]
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

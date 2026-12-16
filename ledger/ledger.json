@@ -1,0 +1,1710 @@
+{
+  "ledger_version": "1.0.0",
+  "generated_by": "tools/make_ledger.py",
+  "build": {
+    "ffmpeg_version": "9.1",
+    "version_line": "ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers",
+    "config_flags": "--prefix=/opt/homebrew/Cellar/ffmpeg/9.1_1 --enable-shared --enable-pthreads --enable-version3 --cc=clang --host-cflags= --host-ldflags= --enable-ffplay --enable-gpl --enable-libsvtav1 --enable-libopus --enable-libx264 --enable-libmp3lame --enable-libdav1d --enable-libvmaf --enable-libvpx --enable-libx265 --enable-openssl --disable-vulkan --enable-videotoolbox --enable-audiotoolbox --disable-libxcb --disable-xlib --enable-neon",
+    "config_hash": "sha256:c42b8134be6f1057"
+  },
+  "census_fingerprint": "sha256:61b8c5ec8a23a076",
+  "classes": {
+    "ir-field": {
+      "meaning": "First-class field of the pipeline IR",
+      "spec": "SPEC.md \u00a73, ir/README.md"
+    },
+    "avoption": {
+      "meaning": "Passed to ffmpeg via an AVOption dictionary in the IR (typed by the probed surface)",
+      "spec": "SPEC.md \u00a74"
+    },
+    "alias": {
+      "meaning": "CLI alias of another switch; parsed and preserved via spelling fields",
+      "spec": "SPEC.md \u00a79"
+    },
+    "cli-only": {
+      "meaning": "No libav* equivalent; declares an IR field and how the planned libav* backend emulates it",
+      "spec": "SPEC.md \u00a77"
+    },
+    "meta": {
+      "meaning": "Not pipeline data; exposed as an SDK/runtime API instead of IR",
+      "spec": "SPEC.md \u00a78"
+    },
+    "out-of-scope": {
+      "meaning": "Deliberately omitted from the IR; replaced by the SDK feature named in `replaces`",
+      "spec": "SPEC.md \u00a711"
+    }
+  },
+  "cli_options": [
+    {
+      "name": "--help",
+      "class": "alias",
+      "alias_of": "-h",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "<topic>      show help"
+    },
+    {
+      "name": "-?",
+      "class": "meta",
+      "replaces": "capabilities.describe()",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "<topic>          show help"
+    },
+    {
+      "name": "-L",
+      "class": "meta",
+      "replaces": "capabilities.license()",
+      "section": "Print help / information / capabilities",
+      "per_stream": false,
+      "help": "show license"
+    },
+    {
+      "name": "-ab",
+      "class": "alias",
+      "alias_of": "-b:a",
+      "section": "Audio options",
+      "per_stream": false,
+      "help": "<bitrate>       alias for -b:a (select bitrate for audio streams)"
+    },
+    {
+      "name": "-abort_on",
+      "class": "ir-field",
+      "ir_field": "global.abort_on",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<flags>   abort on the specified condition flags"
+    },
+    {
+      "name": "-ac",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Audio options",
+      "per_stream": true,
+      "help": "<channels>  set number of audio channels"
+    },
+    {
+      "name": "-accurate_seek",
+      "class": "ir-field",
+      "ir_field": "inputs[].seek.mode",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "enable/disable accurate seeking with -ss"
+    },
+    {
+      "name": "-acodec",
+      "class": "alias",
+      "alias_of": "-c:a",
+      "section": "Audio options",
+      "per_stream": false,
+      "help": "<codec>     alias for -c:a (select encoder/decoder for audio streams)"
+    },
+    {
+      "name": "-af",
+      "class": "alias",
+      "alias_of": "-filter:a",
+      "section": "Audio options",
+      "per_stream": false,
+      "help": "<filter_graph>  alias for -filter:a (apply filters to audio streams)"
+    },
+    {
+      "name": "-aframes",
+      "class": "alias",
+      "alias_of": "-frames:a",
+      "section": "Advanced Audio options",
+      "per_stream": false,
+      "help": "<number>   set the number of audio frames to output"
+    },
+    {
+      "name": "-an",
+      "class": "ir-field",
+      "ir_field": "media_policies.audio",
+      "section": "Audio options",
+      "per_stream": false,
+      "help": "disable audio"
+    },
+    {
+      "name": "-apad",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced Audio options",
+      "per_stream": true,
+      "help": "<>  audio pad"
+    },
+    {
+      "name": "-apply_cropping",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "select the cropping to apply"
+    },
+    {
+      "name": "-apre",
+      "class": "alias",
+      "alias_of": "-pre:a",
+      "section": "Advanced Audio options",
+      "per_stream": false,
+      "help": "<preset>      set the audio options to the indicated preset"
+    },
+    {
+      "name": "-aq",
+      "class": "alias",
+      "alias_of": "-q:a",
+      "section": "Audio options",
+      "per_stream": false,
+      "help": "<quality>       set audio quality (codec-specific)"
+    },
+    {
+      "name": "-ar",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Audio options",
+      "per_stream": true,
+      "help": "<rate>  set audio sampling rate (in Hz)"
+    },
+    {
+      "name": "-aspect",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Video options",
+      "per_stream": true,
+      "help": "<aspect>  set aspect ratio (4:3, 16:9 or 1.3333, 1.7777)"
+    },
+    {
+      "name": "-atag",
+      "class": "alias",
+      "alias_of": "-tag:a",
+      "section": "Advanced Audio options",
+      "per_stream": false,
+      "help": "<fourcc/tag>  force audio tag/fourcc"
+    },
+    {
+      "name": "-attach",
+      "class": "ir-field",
+      "ir_field": "outputs[].attachments[]",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<filename>  add an attachment to the output file"
+    },
+    {
+      "name": "-auto_conversion_filters",
+      "class": "ir-field",
+      "ir_field": "graphs[].auto_convert",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "enable automatic conversion filters globally"
+    },
+    {
+      "name": "-autorotate",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "automatically insert correct rotate filters"
+    },
+    {
+      "name": "-autoscale",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "automatically insert a scale filter at the end of the filter graph"
+    },
+    {
+      "name": "-b",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Video options",
+      "per_stream": false,
+      "help": "<bitrate>        video bitrate (please use -b:v)"
+    },
+    {
+      "name": "-benchmark",
+      "class": "out-of-scope",
+      "replaces": "run() receipt carries per-stage timings",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "add timings for benchmarking"
+    },
+    {
+      "name": "-benchmark_all",
+      "class": "out-of-scope",
+      "replaces": "run() receipt carries per-stage timings",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "add timings for each task"
+    },
+    {
+      "name": "-bitexact",
+      "class": "avoption",
+      "ir_field": "global.options",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "bitexact mode"
+    },
+    {
+      "name": "-bits_per_raw_sample",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "<number>  set the number of bits per raw sample"
+    },
+    {
+      "name": "-bsf",
+      "class": "ir-field",
+      "ir_field": "streams[].bitstream_filters[]",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "<bitstream_filters>  A comma-separated list of bitstream filters"
+    },
+    {
+      "name": "-bsfs",
+      "class": "meta",
+      "replaces": "capabilities.bsfs()",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "show available bit stream filters"
+    },
+    {
+      "name": "-buildconf",
+      "class": "meta",
+      "replaces": "capabilities.build()",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "show build configuration"
+    },
+    {
+      "name": "-c",
+      "class": "ir-field",
+      "ir_field": "streams[].codec",
+      "section": "Per-stream options",
+      "per_stream": true,
+      "help": "<codec>  select encoder/decoder ('copy' to copy stream without reencoding)"
+    },
+    {
+      "name": "-canvas_size",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced Subtitle options",
+      "per_stream": true,
+      "help": "<size>  set canvas size (WxH or abbreviation)"
+    },
+    {
+      "name": "-ch_layout",
+      "class": "alias",
+      "alias_of": "-channel_layout",
+      "section": "Advanced Audio options",
+      "per_stream": true,
+      "help": "<layout>  set channel layout"
+    },
+    {
+      "name": "-channel_layout",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced Audio options",
+      "per_stream": true,
+      "help": "<layout>  set channel layout"
+    },
+    {
+      "name": "-chroma_intra_matrix",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "<matrix>  specify intra matrix coeffs"
+    },
+    {
+      "name": "-codec",
+      "class": "alias",
+      "alias_of": "-c",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "<codec>  alias for -c (select encoder/decoder)"
+    },
+    {
+      "name": "-codecs",
+      "class": "meta",
+      "replaces": "capabilities.codecs()",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "show available codecs"
+    },
+    {
+      "name": "-colors",
+      "class": "meta",
+      "replaces": "capabilities.colors()",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "show available color names"
+    },
+    {
+      "name": "-content_light",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "set SMPTE2084 Max CLL and Max FALL values"
+    },
+    {
+      "name": "-copy_unknown",
+      "class": "ir-field",
+      "ir_field": "inputs[].copy_unknown",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "Copy unknown stream types"
+    },
+    {
+      "name": "-copyinkf",
+      "class": "ir-field",
+      "ir_field": "streams[].copy_initial_nonkeyframes",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "copy initial non-keyframes"
+    },
+    {
+      "name": "-copypriorss",
+      "class": "ir-field",
+      "ir_field": "streams[].copy_frames_before_start",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "copy or discard frames before start time"
+    },
+    {
+      "name": "-copytb",
+      "class": "ir-field",
+      "ir_field": "global.timestamps.copytb",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<mode>      copy input stream time base when stream copying"
+    },
+    {
+      "name": "-copyts",
+      "class": "ir-field",
+      "ir_field": "global.timestamps.copyts",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "copy timestamps"
+    },
+    {
+      "name": "-cpucount",
+      "class": "avoption",
+      "ir_field": "global.options",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<count>   force specific cpu count"
+    },
+    {
+      "name": "-cpuflags",
+      "class": "avoption",
+      "ir_field": "global.options",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<flags>   force specific cpu flags"
+    },
+    {
+      "name": "-dcodec",
+      "class": "alias",
+      "alias_of": "-c:d",
+      "section": "Data stream options",
+      "per_stream": false,
+      "help": "<codec>     alias for -c:d (select encoder/decoder for data streams)"
+    },
+    {
+      "name": "-debug_ts",
+      "class": "out-of-scope",
+      "replaces": "the timestamp trace is a run() debug mode",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "print timestamp debugging info"
+    },
+    {
+      "name": "-decoders",
+      "class": "meta",
+      "replaces": "capabilities.decoders()",
+      "section": "Print help / information / capabilities",
+      "per_stream": false,
+      "help": "show available decoders"
+    },
+    {
+      "name": "-demuxers",
+      "class": "meta",
+      "replaces": "capabilities.formats()",
+      "section": "Print help / information / capabilities",
+      "per_stream": false,
+      "help": "show available demuxers"
+    },
+    {
+      "name": "-devices",
+      "class": "meta",
+      "replaces": "capabilities.devices()",
+      "section": "Print help / information / capabilities",
+      "per_stream": false,
+      "help": "show available devices"
+    },
+    {
+      "name": "-dframes",
+      "class": "ir-field",
+      "ir_field": "outputs[].data_frames",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<number>   set the number of data frames to output"
+    },
+    {
+      "name": "-discard",
+      "class": "ir-field",
+      "ir_field": "streams[].discard",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "<>  discard"
+    },
+    {
+      "name": "-display_hflip",
+      "class": "cli-only",
+      "ir_field": "streams[].display_matrix",
+      "emulation": "emulate",
+      "reason": "same display matrix as -display_rotation",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "set display horizontal flip for stream(s) (overrides any display rotation if it is not set)"
+    },
+    {
+      "name": "-display_rotation",
+      "class": "cli-only",
+      "ir_field": "streams[].display_matrix",
+      "emulation": "emulate",
+      "reason": "the CLI edits the container's display matrix; the matrix is stream side data, writable in-process, so it is a typed field rather than a passthrough",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "<angle>  set pure counter-clockwise rotation in degrees for stream(s)"
+    },
+    {
+      "name": "-display_vflip",
+      "class": "cli-only",
+      "ir_field": "streams[].display_matrix",
+      "emulation": "emulate",
+      "reason": "same display matrix as -display_rotation",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "set display vertical flip for stream(s) (overrides any display rotation if it is not set)"
+    },
+    {
+      "name": "-disposition",
+      "class": "ir-field",
+      "ir_field": "streams[].disposition",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "<>  disposition"
+    },
+    {
+      "name": "-dispositions",
+      "class": "meta",
+      "replaces": "capabilities.dispositions()",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "show available stream dispositions"
+    },
+    {
+      "name": "-dn",
+      "class": "ir-field",
+      "ir_field": "media_policies.data",
+      "section": "Data stream options",
+      "per_stream": false,
+      "help": "disable data"
+    },
+    {
+      "name": "-drop_changed",
+      "class": "ir-field",
+      "ir_field": "streams[].graph_reinit",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "<>  drop frame instead of reiniting filtergraph on input parameter changes"
+    },
+    {
+      "name": "-dts_delta_threshold",
+      "class": "avoption",
+      "ir_field": "global.options",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<threshold>  timestamp discontinuity delta threshold"
+    },
+    {
+      "name": "-dts_error_threshold",
+      "class": "avoption",
+      "ir_field": "global.options",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<threshold>  timestamp error delta threshold"
+    },
+    {
+      "name": "-dump",
+      "class": "out-of-scope",
+      "replaces": "run(packet_dump=path) writes the same packet trace",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "dump each input packet"
+    },
+    {
+      "name": "-dump_attachment",
+      "class": "cli-only",
+      "ir_field": "inputs[].dump_attachment",
+      "emulation": "emulate",
+      "reason": "the CLI writes an attached stream to a named file; the payload is readable from the demuxer, so the libav backend writes it itself",
+      "section": "Advanced global options",
+      "per_stream": true,
+      "help": "<filename>  extract an attachment into a file"
+    },
+    {
+      "name": "-enc_time_base",
+      "class": "ir-field",
+      "ir_field": "streams[].timestamps.enc_time_base",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "<ratio>  set the desired time base for the encoder (1:24, 1:48000 or 0.04166, 2.0833e-5). two special values are defined - 0 = use frame rate (video) or sample rate (audio),-1 = match source time base"
+    },
+    {
+      "name": "-encoders",
+      "class": "meta",
+      "replaces": "capabilities.encoders()",
+      "section": "Print help / information / capabilities",
+      "per_stream": false,
+      "help": "show available encoders"
+    },
+    {
+      "name": "-f",
+      "class": "ir-field",
+      "ir_field": "inputs[].format / outputs[].format",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<fmt>            force container format (auto-detected otherwise)"
+    },
+    {
+      "name": "-filter",
+      "class": "ir-field",
+      "ir_field": "streams[].graph",
+      "section": "Per-stream options",
+      "per_stream": true,
+      "help": "<filter_graph>  apply specified filters to audio/video"
+    },
+    {
+      "name": "-filter_buffered_frames",
+      "class": "ir-field",
+      "ir_field": "graphs[].resources.buffered_frames",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "maximum number of buffered frames in a filter graph"
+    },
+    {
+      "name": "-filter_complex",
+      "class": "ir-field",
+      "ir_field": "graphs[]",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<graph_description>  create a complex filtergraph"
+    },
+    {
+      "name": "-filter_complex_threads",
+      "class": "ir-field",
+      "ir_field": "graphs[].resources.threads",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "number of threads for -filter_complex"
+    },
+    {
+      "name": "-filter_hw_device",
+      "class": "ir-field",
+      "ir_field": "graphs[].hw_device",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<device>  set hardware device used when filtering"
+    },
+    {
+      "name": "-filter_threads",
+      "class": "ir-field",
+      "ir_field": "graphs[].resources.threads",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "number of non-complex filter threads"
+    },
+    {
+      "name": "-filters",
+      "class": "meta",
+      "replaces": "capabilities.filters()",
+      "section": "Print help / information / capabilities",
+      "per_stream": false,
+      "help": "show available filters"
+    },
+    {
+      "name": "-find_stream_info",
+      "class": "ir-field",
+      "ir_field": "inputs[].find_stream_info",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "read and decode the streams to fill missing information with heuristics"
+    },
+    {
+      "name": "-fix_sub_duration",
+      "class": "ir-field",
+      "ir_field": "streams[].fix_sub_duration",
+      "section": "Advanced Subtitle options",
+      "per_stream": true,
+      "help": "fix subtitles duration"
+    },
+    {
+      "name": "-fix_sub_duration_heartbeat",
+      "class": "ir-field",
+      "ir_field": "streams[].fix_sub_duration_heartbeat",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "set this video output stream to be a heartbeat stream for fix_sub_duration, according to which subtitles should be split at random access points"
+    },
+    {
+      "name": "-force_fps",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "force the selected framerate, disable the best supported framerate selection"
+    },
+    {
+      "name": "-force_key_frames",
+      "class": "ir-field",
+      "ir_field": "streams[].force_key_frames",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "<timestamps>  force key frames at specified timestamps"
+    },
+    {
+      "name": "-formats",
+      "class": "meta",
+      "replaces": "capabilities.formats()",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "show available formats"
+    },
+    {
+      "name": "-fpre",
+      "class": "alias",
+      "alias_of": "-pre",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<filename>    set options from indicated preset file"
+    },
+    {
+      "name": "-fps_mode",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "set framerate mode for matching video streams"
+    },
+    {
+      "name": "-fpsmax",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "<rate>  set max frame rate (Hz value, fraction or abbreviation)"
+    },
+    {
+      "name": "-frame_drop_threshold",
+      "class": "ir-field",
+      "ir_field": "global.frame_drop_threshold",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<>  frame drop threshold"
+    },
+    {
+      "name": "-frames",
+      "class": "ir-field",
+      "ir_field": "streams[].frames",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "<number>  set the number of frames to output"
+    },
+    {
+      "name": "-fs",
+      "class": "ir-field",
+      "ir_field": "outputs[].file_size_limit",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<limit_size>    set the limit file size in bytes"
+    },
+    {
+      "name": "-guess_layout_max",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced Audio options",
+      "per_stream": true,
+      "help": "set the maximum number of channels to try to guess the channel layout"
+    },
+    {
+      "name": "-h",
+      "class": "meta",
+      "replaces": "capabilities.describe()",
+      "section": "Print help / information / capabilities",
+      "per_stream": false,
+      "help": "<topic>          show help"
+    },
+    {
+      "name": "-help",
+      "class": "meta",
+      "replaces": "capabilities.describe()",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "<topic>       show help"
+    },
+    {
+      "name": "-hex",
+      "class": "out-of-scope",
+      "replaces": "run(packet_dump=path, hex=True)",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "when dumping packets, also dump the payload"
+    },
+    {
+      "name": "-hide_banner",
+      "class": "meta",
+      "replaces": "run(quiet=...)",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<hide_banner>  do not show program banner"
+    },
+    {
+      "name": "-hwaccel",
+      "class": "ir-field",
+      "ir_field": "inputs[].hwaccel.name",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "<hwaccel name>  use HW accelerated decoding"
+    },
+    {
+      "name": "-hwaccel_device",
+      "class": "ir-field",
+      "ir_field": "inputs[].hwaccel.device",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "<devicename>  select a device for HW acceleration"
+    },
+    {
+      "name": "-hwaccel_output_format",
+      "class": "ir-field",
+      "ir_field": "inputs[].hwaccel.output_format",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "<format>  select output format used with HW accelerated decoding"
+    },
+    {
+      "name": "-hwaccels",
+      "class": "meta",
+      "replaces": "capabilities.hwaccels()",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "show available HW acceleration methods"
+    },
+    {
+      "name": "-ignore_unknown",
+      "class": "ir-field",
+      "ir_field": "inputs[].ignore_unknown",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "Ignore unknown stream types"
+    },
+    {
+      "name": "-init_hw_device",
+      "class": "ir-field",
+      "ir_field": "global.hw_devices[]",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<args>  initialise hardware device"
+    },
+    {
+      "name": "-inter_matrix",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "<matrix>  specify inter matrix coeffs"
+    },
+    {
+      "name": "-intra_matrix",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "<matrix>  specify intra matrix coeffs"
+    },
+    {
+      "name": "-isync",
+      "class": "ir-field",
+      "ir_field": "inputs[].sync_ref",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<sync ref>   Indicate the input index for sync reference"
+    },
+    {
+      "name": "-itsoffset",
+      "class": "ir-field",
+      "ir_field": "inputs[].ts_offset",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<time_off>  set the input ts offset"
+    },
+    {
+      "name": "-itsscale",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "<scale>  set the input ts scale"
+    },
+    {
+      "name": "-keep_metadata",
+      "class": "ir-field",
+      "ir_field": "outputs[].streams[].keep_metadata[]",
+      "section": "Advanced global options",
+      "per_stream": true,
+      "help": "<key>  keep metadata key from input when re-encoding"
+    },
+    {
+      "name": "-lavfi",
+      "class": "ir-field",
+      "ir_field": "graphs[]",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<graph_description>  create a complex filtergraph"
+    },
+    {
+      "name": "-layouts",
+      "class": "meta",
+      "replaces": "capabilities.channel_layouts()",
+      "section": "Print help / information / capabilities",
+      "per_stream": false,
+      "help": "show standard channel layouts"
+    },
+    {
+      "name": "-license",
+      "class": "meta",
+      "replaces": "capabilities.license()",
+      "section": "Print help / information / capabilities",
+      "per_stream": false,
+      "help": "show license"
+    },
+    {
+      "name": "-loglevel",
+      "class": "meta",
+      "replaces": "run(log_level=...)",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<loglevel>  set logging level"
+    },
+    {
+      "name": "-map",
+      "class": "ir-field",
+      "ir_field": "outputs[].streams[].source",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<[-]input_file_id[:stream_specifier][,sync_file_id[:stream_specifier]]>  set input stream mapping"
+    },
+    {
+      "name": "-map_chapters",
+      "class": "ir-field",
+      "ir_field": "outputs[].map_chapters",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<input_file_index>  set chapters mapping"
+    },
+    {
+      "name": "-map_metadata",
+      "class": "ir-field",
+      "ir_field": "outputs[].map_metadata[]",
+      "section": "Advanced global options",
+      "per_stream": true,
+      "help": "<outfile[,metadata]:infile[,metadata]>  set metadata information of outfile from infile"
+    },
+    {
+      "name": "-mastering_display",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "set SMPTE2084 mastering display color volume info"
+    },
+    {
+      "name": "-max_alloc",
+      "class": "avoption",
+      "ir_field": "global.options",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<bytes>  set maximum size of a single allocated block"
+    },
+    {
+      "name": "-max_error_rate",
+      "class": "ir-field",
+      "ir_field": "inputs[].max_error_rate",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<maximum error rate>  ratio of decoding errors (0.0: no errors, 1.0: 100% errors) above which ffmpeg returns an error instead of success."
+    },
+    {
+      "name": "-max_muxing_queue_size",
+      "class": "ir-field",
+      "ir_field": "streams[].mux_queue.packets",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "<packets>  maximum number of packets that can be buffered while waiting for all streams to initialize"
+    },
+    {
+      "name": "-metadata",
+      "class": "ir-field",
+      "ir_field": "outputs[].metadata",
+      "section": "Advanced global options",
+      "per_stream": true,
+      "help": "<key=value>  add metadata"
+    },
+    {
+      "name": "-muxdelay",
+      "class": "ir-field",
+      "ir_field": "outputs[].mux_delay",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<seconds>  set the maximum demux-decode delay"
+    },
+    {
+      "name": "-muxers",
+      "class": "meta",
+      "replaces": "capabilities.formats()",
+      "section": "Print help / information / capabilities",
+      "per_stream": false,
+      "help": "show available muxers"
+    },
+    {
+      "name": "-muxing_queue_data_threshold",
+      "class": "ir-field",
+      "ir_field": "streams[].mux_queue.bytes",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "<bytes>  set the threshold after which max_muxing_queue_size is taken into account"
+    },
+    {
+      "name": "-muxpreload",
+      "class": "ir-field",
+      "ir_field": "outputs[].mux_preload",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<seconds>  set the initial demux-decode delay"
+    },
+    {
+      "name": "-n",
+      "class": "cli-only",
+      "ir_field": "outputs[].on_exists",
+      "emulation": "emulate",
+      "reason": "same existence check as -y, opposite verdict",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "never overwrite output files"
+    },
+    {
+      "name": "-pass",
+      "class": "cli-only",
+      "ir_field": "streams[].rc.two_pass.passes",
+      "emulation": "emulate",
+      "reason": "two-pass is CLI orchestration: it runs the encode twice and carries a stats file between them, so the libav backend must run the loop itself",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "<n>  select the pass number (1 to 3)"
+    },
+    {
+      "name": "-passlogfile",
+      "class": "cli-only",
+      "ir_field": "streams[].rc.two_pass.log_prefix",
+      "emulation": "emulate",
+      "reason": "the stats file the -pass loop carries between runs",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "<prefix>  select two pass log file name prefix"
+    },
+    {
+      "name": "-pix_fmt",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "<format>  set pixel format"
+    },
+    {
+      "name": "-pix_fmts",
+      "class": "meta",
+      "replaces": "capabilities.pix_fmts()",
+      "section": "Print help / information / capabilities",
+      "per_stream": false,
+      "help": "show available pixel formats"
+    },
+    {
+      "name": "-pre",
+      "class": "alias",
+      "alias_of": "streams[].preset",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "<preset>  preset name"
+    },
+    {
+      "name": "-print_graphs",
+      "class": "out-of-scope",
+      "replaces": "ir.dump() is the graph, and it is data",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "print execution graph data to stderr"
+    },
+    {
+      "name": "-print_graphs_file",
+      "class": "out-of-scope",
+      "replaces": "ir.dump() is the graph, and it is data",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "<filename>  write execution graph data to the specified file"
+    },
+    {
+      "name": "-print_graphs_format",
+      "class": "out-of-scope",
+      "replaces": "ir.dump(format=...) is the graph",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "<format>  set the output printing format (available formats are: default, compact, csv, flat, ini, json, xml, mermaid, mermaidhtml)"
+    },
+    {
+      "name": "-profile",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<profile>  set profile"
+    },
+    {
+      "name": "-program",
+      "class": "ir-field",
+      "ir_field": "outputs[].programs[]",
+      "section": "Advanced global options",
+      "per_stream": true,
+      "help": "<title=string:st=number...>  add program with specified streams"
+    },
+    {
+      "name": "-progress",
+      "class": "cli-only",
+      "ir_field": "progress",
+      "emulation": "native",
+      "reason": "the CLI writes `-progress` to a url; in-process the same numbers come from the muxer/codec stats callbacks, so the CLI backend passes the flag and the libav backend serves events natively",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<url>     write program-readable progress information"
+    },
+    {
+      "name": "-protocols",
+      "class": "meta",
+      "replaces": "capabilities.protocols()",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "show available protocols"
+    },
+    {
+      "name": "-q",
+      "class": "alias",
+      "alias_of": "streams[].rc.mode=qscale",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "<q>  use fixed quality scale (VBR)"
+    },
+    {
+      "name": "-qscale",
+      "class": "alias",
+      "alias_of": "-q",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<q>         use fixed quality scale (VBR)"
+    },
+    {
+      "name": "-r",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Video options",
+      "per_stream": true,
+      "help": "<rate>  override input framerate/convert to given output framerate (Hz value, fraction or abbreviation)"
+    },
+    {
+      "name": "-rc_override",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced Video options",
+      "per_stream": true,
+      "help": "<override>  rate control override for specific intervals"
+    },
+    {
+      "name": "-re",
+      "class": "ir-field",
+      "ir_field": "inputs[].read_rate",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<>              read input at native frame rate; equivalent to -readrate 1"
+    },
+    {
+      "name": "-readrate",
+      "class": "ir-field",
+      "ir_field": "inputs[].read_rate",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<speed>   read input at specified rate"
+    },
+    {
+      "name": "-readrate_catchup",
+      "class": "ir-field",
+      "ir_field": "inputs[].read_rate.catchup",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<speed>  Temporary readrate used to catch up if an input lags behind the specified readrate"
+    },
+    {
+      "name": "-readrate_initial_burst",
+      "class": "ir-field",
+      "ir_field": "inputs[].read_rate.initial_burst",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<seconds>  The initial amount of input to burst read before imposing any readrate"
+    },
+    {
+      "name": "-recast_media",
+      "class": "ir-field",
+      "ir_field": "inputs[].recast_media",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "allow recasting stream type in order to force a decoder of different media type"
+    },
+    {
+      "name": "-reinit_filter",
+      "class": "ir-field",
+      "ir_field": "streams[].graph_reinit",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "<>  reinit filtergraph on input parameter changes"
+    },
+    {
+      "name": "-reinit_opts",
+      "class": "cli-only",
+      "ir_field": "streams[].reinit_at[]",
+      "emulation": "emulate",
+      "reason": "the CLI reopens the encoder with new options at the listed timestamps; the libav backend calls avcodec_open2 at those pts and splices the streams",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "<pts1|video_size=size:g=12,pts2|video_size=size...>  List of encoder options to use to reinitialize the encoder at given timestamps"
+    },
+    {
+      "name": "-report",
+      "class": "meta",
+      "replaces": "run(log_file=...)",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "generate a report"
+    },
+    {
+      "name": "-sample_fmt",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced Audio options",
+      "per_stream": true,
+      "help": "<format>  set sample format"
+    },
+    {
+      "name": "-sample_fmts",
+      "class": "meta",
+      "replaces": "capabilities.sample_fmts()",
+      "section": "Print help / information / capabilities",
+      "per_stream": false,
+      "help": "show available audio sample formats"
+    },
+    {
+      "name": "-scodec",
+      "class": "alias",
+      "alias_of": "-c:s",
+      "section": "Subtitle options",
+      "per_stream": false,
+      "help": "<codec>     alias for -c:s (select encoder/decoder for subtitle streams)"
+    },
+    {
+      "name": "-sdp_file",
+      "class": "cli-only",
+      "ir_field": "outputs[].sdp_file",
+      "emulation": "emulate",
+      "reason": "the CLI prints the muxer's SDP to a file after the run; the SDP is on the format context, so the libav backend reads it from the muxer",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<file>    specify a file in which to print sdp information"
+    },
+    {
+      "name": "-seek_timestamp",
+      "class": "ir-field",
+      "ir_field": "inputs[].seek.by_timestamp",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "enable/disable seeking by timestamp with -ss"
+    },
+    {
+      "name": "-shortest",
+      "class": "ir-field",
+      "ir_field": "outputs[].shortest",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "finish encoding within shortest input"
+    },
+    {
+      "name": "-shortest_buf_duration",
+      "class": "ir-field",
+      "ir_field": "outputs[].shortest_buf_duration",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "maximum buffering duration (in seconds) for the -shortest option"
+    },
+    {
+      "name": "-sinks",
+      "class": "meta",
+      "replaces": "capabilities.filter_pads()",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "<device>     list sinks of the output device"
+    },
+    {
+      "name": "-sn",
+      "class": "ir-field",
+      "ir_field": "media_policies.subtitle",
+      "section": "Subtitle options",
+      "per_stream": false,
+      "help": "disable subtitle"
+    },
+    {
+      "name": "-sources",
+      "class": "meta",
+      "replaces": "capabilities.filter_pads()",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "<device>   list sources of the input device"
+    },
+    {
+      "name": "-spre",
+      "class": "alias",
+      "alias_of": "-pre:s",
+      "section": "Advanced Subtitle options",
+      "per_stream": false,
+      "help": "<preset>      set the subtitle options to the indicated preset"
+    },
+    {
+      "name": "-ss",
+      "class": "ir-field",
+      "ir_field": "seek.at",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<time_off>      start transcoding at specified time"
+    },
+    {
+      "name": "-sseof",
+      "class": "ir-field",
+      "ir_field": "inputs[].seek.relative_to_eof",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<time_off>   set the start time offset relative to EOF"
+    },
+    {
+      "name": "-stag",
+      "class": "alias",
+      "alias_of": "-tag:s",
+      "section": "Advanced Subtitle options",
+      "per_stream": false,
+      "help": "<fourcc/tag>  force subtitle tag/fourcc"
+    },
+    {
+      "name": "-start_at_zero",
+      "class": "ir-field",
+      "ir_field": "global.timestamps.start_at_zero",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "shift input timestamps to start at 0 when using copyts"
+    },
+    {
+      "name": "-stats",
+      "class": "out-of-scope",
+      "replaces": "run() events carry per-frame encoding stats",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "print progress report during encoding"
+    },
+    {
+      "name": "-stats_enc_post",
+      "class": "out-of-scope",
+      "replaces": "run() events carry packet stats with a stage tag",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "write encoding stats after encoding"
+    },
+    {
+      "name": "-stats_enc_post_fmt",
+      "class": "out-of-scope",
+      "replaces": "run() packet stats format is an SDK contract",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "format of the stats written with -stats_enc_post"
+    },
+    {
+      "name": "-stats_enc_pre",
+      "class": "out-of-scope",
+      "replaces": "run() events carry packet stats with a stage tag",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "write encoding stats before encoding"
+    },
+    {
+      "name": "-stats_enc_pre_fmt",
+      "class": "out-of-scope",
+      "replaces": "run() packet stats format is an SDK contract",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "format of the stats written with -stats_enc_pre"
+    },
+    {
+      "name": "-stats_mux_pre",
+      "class": "out-of-scope",
+      "replaces": "run() events carry packet stats with a stage tag",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "write packets stats before muxing"
+    },
+    {
+      "name": "-stats_mux_pre_fmt",
+      "class": "out-of-scope",
+      "replaces": "run() packet stats format is an SDK contract",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "format of the stats written with -stats_mux_pre"
+    },
+    {
+      "name": "-stats_period",
+      "class": "ir-field",
+      "ir_field": "progress.period",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<time>  set the period at which ffmpeg updates stats and -progress output"
+    },
+    {
+      "name": "-stdin",
+      "class": "meta",
+      "replaces": "run(attach_stdin=...)",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "enable or disable interaction on standard input"
+    },
+    {
+      "name": "-stereo3d",
+      "class": "ir-field",
+      "ir_field": "streams[].stereo3d",
+      "section": "Video options",
+      "per_stream": true,
+      "help": "<layout>  set stereoscopic 3D layout metadata (does not rearrange pixels)"
+    },
+    {
+      "name": "-stream_group",
+      "class": "ir-field",
+      "ir_field": "outputs[].stream_groups[]",
+      "section": "Advanced global options",
+      "per_stream": true,
+      "help": "<id=number:st=number...>  add stream group with specified streams and group type-specific arguments"
+    },
+    {
+      "name": "-stream_loop",
+      "class": "ir-field",
+      "ir_field": "inputs[].loops",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<loop count>  set number of times input stream shall be looped"
+    },
+    {
+      "name": "-streamid",
+      "class": "ir-field",
+      "ir_field": "outputs[].stream_ids",
+      "section": "Advanced Video options",
+      "per_stream": false,
+      "help": "<streamIndex:value>  set the value of an outfile streamid"
+    },
+    {
+      "name": "-t",
+      "class": "ir-field",
+      "ir_field": "seek.duration",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<duration>       stop transcoding after specified duration"
+    },
+    {
+      "name": "-tag",
+      "class": "avoption",
+      "ir_field": "streams[].options",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "<fourcc/tag>  force codec tag/fourcc"
+    },
+    {
+      "name": "-target",
+      "class": "ir-field",
+      "ir_field": "outputs[].target",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<type>      specify target file type (\"vcd\", \"svcd\", \"dvd\", \"dv\" or \"dv50\" with optional prefixes \"pal-\", \"ntsc-\" or \"film-\")"
+    },
+    {
+      "name": "-thread_queue_size",
+      "class": "ir-field",
+      "ir_field": "inputs[].thread_queue_size",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "set the maximum number of queued packets per stream on the muxer"
+    },
+    {
+      "name": "-time_base",
+      "class": "ir-field",
+      "ir_field": "streams[].timestamps.time_base",
+      "section": "Advanced per-stream options",
+      "per_stream": true,
+      "help": "<ratio>  set the desired time base hint for output stream (1:24, 1:48000 or 0.04166, 2.0833e-5)"
+    },
+    {
+      "name": "-timecode",
+      "class": "ir-field",
+      "ir_field": "streams[].timecode",
+      "section": "Advanced Video options",
+      "per_stream": false,
+      "help": "<hh:mm:ss[:;.]ff>  set initial TimeCode value."
+    },
+    {
+      "name": "-timelimit",
+      "class": "cli-only",
+      "ir_field": "global.cpu_time_limit",
+      "emulation": "emulate",
+      "reason": "the CLI sets RLIMIT_CPU on itself; an SDK sets it on the worker process",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<limit>  set max runtime in seconds in CPU user time"
+    },
+    {
+      "name": "-timestamp",
+      "class": "ir-field",
+      "ir_field": "outputs[].recording_timestamp",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<time>   set the recording timestamp ('now' to set the current time)"
+    },
+    {
+      "name": "-to",
+      "class": "ir-field",
+      "ir_field": "seek.to",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<time_stop>     stop transcoding after specified time is reached"
+    },
+    {
+      "name": "-v",
+      "class": "meta",
+      "replaces": "run(log_level=...)",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "<loglevel>       set logging level"
+    },
+    {
+      "name": "-vcodec",
+      "class": "alias",
+      "alias_of": "-c:v",
+      "section": "Video options",
+      "per_stream": false,
+      "help": "<codec>     alias for -c:v (select encoder/decoder for video streams)"
+    },
+    {
+      "name": "-version",
+      "class": "meta",
+      "replaces": "capabilities.build()",
+      "section": "Print help / information / capabilities",
+      "per_stream": false,
+      "help": "show version"
+    },
+    {
+      "name": "-vf",
+      "class": "alias",
+      "alias_of": "-filter:v",
+      "section": "Video options",
+      "per_stream": false,
+      "help": "<filter_graph>  alias for -filter:v (apply filters to video streams)"
+    },
+    {
+      "name": "-vframes",
+      "class": "alias",
+      "alias_of": "-frames:v",
+      "section": "Advanced Video options",
+      "per_stream": false,
+      "help": "<number>   set the number of video frames to output"
+    },
+    {
+      "name": "-vn",
+      "class": "ir-field",
+      "ir_field": "media_policies.video",
+      "section": "Video options",
+      "per_stream": false,
+      "help": "disable video"
+    },
+    {
+      "name": "-vpre",
+      "class": "alias",
+      "alias_of": "-pre:v",
+      "section": "Advanced Video options",
+      "per_stream": false,
+      "help": "<preset>      set the video options to the indicated preset"
+    },
+    {
+      "name": "-vstats",
+      "class": "out-of-scope",
+      "replaces": "run(frame_stats=path) writes the same per-frame record",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "dump video coding statistics to file"
+    },
+    {
+      "name": "-vstats_file",
+      "class": "out-of-scope",
+      "replaces": "run(frame_stats=path)",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<file>  dump video coding statistics to file"
+    },
+    {
+      "name": "-vstats_version",
+      "class": "out-of-scope",
+      "replaces": "run(frame_stats=...) schema is versioned in the SDK",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "Version of the vstats format to use."
+    },
+    {
+      "name": "-vtag",
+      "class": "alias",
+      "alias_of": "-tag:v",
+      "section": "Advanced Video options",
+      "per_stream": false,
+      "help": "<fourcc/tag>  force video tag/fourcc"
+    },
+    {
+      "name": "-xerror",
+      "class": "ir-field",
+      "ir_field": "global.abort_on",
+      "section": "Advanced global options",
+      "per_stream": false,
+      "help": "<error>     exit on error"
+    },
+    {
+      "name": "-y",
+      "class": "cli-only",
+      "ir_field": "outputs[].on_exists",
+      "emulation": "emulate",
+      "reason": "the CLI stats the output path before opening it; libavformat opens over an existing file, so the check is SDK-side work",
+      "section": "Advanced information / capabilities",
+      "per_stream": false,
+      "help": "overwrite output files"
+    }
+  ],
+  "capability_paths": {
+    "codecs": {
+      "mode": "open_ended",
+      "ir_path": "streams[].codec (encoder name), inputs[].options.c (decoder name)",
+      "validate_against": "this build's codec list, at build time and at run time",
+      "expected_count": 546
+    },
+    "encoders": {
+      "mode": "open_ended",
+      "ir_path": "streams[].codec",
+      "validate_against": "`-encoders` of the pinned build",
+      "expected_count": 191
+    },
+    "decoders": {
+      "mode": "open_ended",
+      "ir_path": "streams[].codec, inputs[].options",
+      "validate_against": "`-decoders` of the pinned build",
+      "expected_count": 532
+    },
+    "formats": {
+      "mode": "open_ended",
+      "ir_path": "inputs[].format, outputs[].format (also inferred from url)",
+      "validate_against": "`-formats` of the pinned build, the union of the muxing and demuxing lists",
+      "expected_count": 419
+    },
+    "muxers": {
+      "mode": "alias_of",
+      "alias_of": "formats",
+      "ir_path": "outputs[].format",
+      "validate_against": "`-muxers` as a subset of `-formats`",
+      "expected_count": 188
+    },
+    "demuxers": {
+      "mode": "alias_of",
+      "alias_of": "formats",
+      "ir_path": "inputs[].format",
+      "validate_against": "`-demuxers` as a subset of `-formats`",
+      "expected_count": 365
+    },
+    "filters": {
+      "mode": "open_ended",
+      "ir_path": "graphs[].nodes[].filter (typed options from the generated schema), graphs[].nodes[] kind=raw_filter for an uninterpreted fragment",
+      "validate_against": "`-filters` of the pinned build; every option of every one of them is codegen'd, so no filter is curated in",
+      "expected_count": 483
+    },
+    "bsfs": {
+      "mode": "open_ended",
+      "ir_path": "streams[].bitstream_filters[]",
+      "validate_against": "`-bsfs` of the pinned build",
+      "expected_count": 57
+    },
+    "protocols": {
+      "mode": "open_ended",
+      "ir_path": "inputs[].url, outputs[].url (+ inputs[].options protocol_*)",
+      "validate_against": "`-protocols` of the pinned build",
+      "exceptions": {
+        "pipe:": "CLI backend only: the libav backend passes file objects, so a pipe url is the CLI transport, not pipeline data"
+      },
+      "expected_count": 42
+    },
+    "pix_fmts": {
+      "mode": "open_ended",
+      "ir_path": "graphs[].nodes[] kind=convert, streams[].options.pix_fmt",
+      "validate_against": "`-pix_fmts` of the pinned build",
+      "expected_count": 270
+    },
+    "sample_fmts": {
+      "mode": "open_ended",
+      "ir_path": "graphs[].nodes[] kind=convert, streams[].options.sample_fmt",
+      "validate_against": "`-sample_fmts` of the pinned build",
+      "expected_count": 13
+    },
+    "channel_layouts": {
+      "mode": "open_ended",
+      "ir_path": "graphs[].nodes[] kind=convert, streams[].options.ch_layout",
+      "validate_against": "`-layouts` of the pinned build",
+      "expected_count": 42
+    },
+    "devices": {
+      "mode": "open_ended",
+      "ir_path": "inputs[].url + inputs[].format (avfoundation, lavfi, audiotoolbox)",
+      "validate_against": "`-devices` of the pinned build",
+      "exceptions": {
+        "audiotoolbox": "muxer-side device: needs an output device opened by the SDK, tracked as the one device class with no CLI-parity test yet"
+      },
+      "expected_count": 3
+    },
+    "hwaccels": {
+      "mode": "open_ended",
+      "ir_path": "global.hw_devices[], inputs[].hwaccel, graphs[].hw_device",
+      "validate_against": "`-hwaccels` of the pinned build",
+      "expected_count": 1
+    }
+  },
+  "stale_in_ledger_not_in_build": []
+}

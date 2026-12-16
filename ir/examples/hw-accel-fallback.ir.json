@@ -1,0 +1,146 @@
+{
+  "title": "decode on VideoToolbox, encode on VideoToolbox, fall back to libx264",
+  "global": {
+    "hw_devices": [
+      {
+        "type": "videotoolbox",
+        "name": "vt0"
+      }
+    ]
+  },
+  "inputs": [
+    {
+      "id": "in0",
+      "url": "in.mp4",
+      "hwaccel": {
+        "name": "videotoolbox",
+        "device": "vt0",
+        "output_format": "videotoolbox_vld",
+        "fallback": [
+          "h264"
+        ]
+      }
+    }
+  ],
+  "graphs": [
+    {
+      "id": "g0",
+      "nodes": [
+        {
+          "kind": "decode",
+          "id": "d0",
+          "input": "in0",
+          "select": {
+            "kind": "media",
+            "file": "in0",
+            "media": "video",
+            "index": 0
+          }
+        },
+        {
+          "kind": "filter",
+          "id": "n0",
+          "filter": "scale_vt",
+          "options": {
+            "w": "1920",
+            "h": "-2"
+          }
+        },
+        {
+          "kind": "label",
+          "id": "l0",
+          "media": "video",
+          "as": "vout"
+        }
+      ],
+      "links": [
+        {
+          "from": {
+            "node": "d0",
+            "pad": 0,
+            "media": "video"
+          },
+          "to": {
+            "node": "n0",
+            "pad": 0,
+            "media": "video"
+          }
+        },
+        {
+          "from": {
+            "node": "n0",
+            "pad": 0,
+            "media": "video"
+          },
+          "to": {
+            "node": "l0",
+            "pad": 0,
+            "media": "video"
+          }
+        }
+      ],
+      "hw_device": "vt0"
+    }
+  ],
+  "target": {
+    "ffmpeg_version": "9.0.2",
+    "config_hash": "sha256:d5c46877044dc47c",
+    "census_fingerprint": "sha256:1a2b3c4d5e6f7081",
+    "license_class": "GPL",
+    "requires": [
+      {
+        "kind": "encoder",
+        "name": "h264_videotoolbox"
+      },
+      {
+        "kind": "hwaccel",
+        "name": "videotoolbox"
+      },
+      {
+        "kind": "filter",
+        "name": "scale_vt"
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "id": "out0",
+      "url": "out.mp4",
+      "streams": [
+        {
+          "source": {
+            "graph": "g0",
+            "pad": "vout"
+          },
+          "codec": "h264_videotoolbox",
+          "options": {
+            "b": "6M",
+            "profile": "high"
+          },
+          "rc": {
+            "mode": "abr",
+            "bitrate": "6M"
+          },
+          "bitstream_filters": []
+        },
+        {
+          "source": {
+            "select": {
+              "kind": "media",
+              "file": "in0",
+              "media": "audio"
+            }
+          },
+          "codec": "copy"
+        }
+      ]
+    }
+  ],
+  "notes": "hw_frames_ctx flows decode -> scale_vt -> encoder; the convert node is absent on purpose, because pulling a frame to system memory here is the performance bug this pipeline exists to avoid.",
+  "ir_version": "1.0.0",
+  "generator": {
+    "name": "ffmpeg-sdk",
+    "version": "0.0-spec",
+    "source": "hand-written example"
+  }
+}

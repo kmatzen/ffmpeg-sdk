@@ -1,0 +1,22 @@
+{
+  "unknown-encoder": {
+    "reason": "no encoder named 'libx2644'",
+    "base": "transcode.ir.json"
+  },
+  "unknown-option": {
+    "reason": "'libx264' has no option 'aqmode'",
+    "base": "transcode.ir.json"
+  },
+  "bad-enum-value": {
+    "reason": "'repeatd' is not one of",
+    "base": "watermark-graph.ir.json"
+  },
+  "out-of-range": {
+    "reason": "is outside the int range",
+    "base": "transcode.ir.json"
+  },
+  "unknown-filter": {
+    "reason": "no filter named 'scal'",
+    "base": "watermark-graph.ir.json"
+  }
+}

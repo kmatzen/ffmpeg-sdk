@@ -1,0 +1,94 @@
+{
+  "title": "mp4 -> h264/aac, the command everyone writes first",
+  "global": {
+    "threads": 0,
+    "log_level": "warning"
+  },
+  "inputs": [
+    {
+      "id": "in0",
+      "url": "in.mp4"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "out0",
+      "url": "out.mp4",
+      "on_exists": "fail",
+      "streams": [
+        {
+          "source": {
+            "select": {
+              "kind": "media",
+              "file": "in0",
+              "media": "video"
+            }
+          },
+          "codec": "libx2644",
+          "rc": {
+            "mode": "crf",
+            "crf": 23
+          },
+          "pix_fmt": "yuv420p",
+          "options": {
+            "preset": "slow",
+            "profile": "high",
+            "level": "4.0"
+          }
+        },
+        {
+          "source": {
+            "select": {
+              "kind": "media",
+              "file": "in0",
+              "media": "audio"
+            }
+          },
+          "codec": "aac",
+          "rc": {
+            "mode": "abr",
+            "bitrate": "192k"
+          },
+          "language": "eng",
+          "disposition": {
+            "default": true
+          }
+        }
+      ],
+      "metadata": [
+        {
+          "key": "title",
+          "value": "transcoded"
+        }
+      ]
+    }
+  ],
+  "progress": {
+    "enabled": true,
+    "fields": [
+      "frame",
+      "out_time",
+      "speed",
+      "progress"
+    ],
+    "receipt": {
+      "path": "out.mp4.receipt.json"
+    }
+  },
+  "ir_version": "1.0.0",
+  "generator": {
+    "name": "ffmpeg-sdk",
+    "version": "0.0-spec",
+    "source": "hand-written example"
+  },
+  "target": {
+    "ffmpeg_version": "9.0.2",
+    "config_hash": "sha256:d5c46877044dc47c",
+    "census_fingerprint": "sha256:1a2b3c4d5e6f7081",
+    "license_class": "GPL"
+  },
+  "_exit_case": {
+    "defect": "unknown-encoder",
+    "reason": "no encoder named 'libx2644'"
+  }
+}

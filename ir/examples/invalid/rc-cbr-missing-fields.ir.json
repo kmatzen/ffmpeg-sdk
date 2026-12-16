@@ -1,0 +1,30 @@
+{
+  "inputs": [
+    {
+      "id": "in0",
+      "url": "in.mp4"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "out0",
+      "url": "o.mp4",
+      "streams": [
+        {
+          "source": {
+            "select": {
+              "kind": "all",
+              "file": "in0"
+            }
+          },
+          "codec": "libx264",
+          "rc": {
+            "mode": "cbr",
+            "bitrate": "4M"
+          }
+        }
+      ]
+    }
+  ],
+  "ir_version": "1.0.0"
+}

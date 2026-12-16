@@ -1,0 +1,413 @@
+"""Public pipeline object, validation report, and exceptions for ffmpeg_sdk."""
+
+from __future__ import annotations
+
+import copy
+import dataclasses
+import json
+import shlex
+import struct
+import subprocess
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+from ffmpeg_sdk._engine import bind_engine_paths, ensure_ffir, ensure_probe, ensure_surface
+from ffmpeg_sdk.probe import MediaInfo, check_inputs
+
+
+class ValidationError(ValueError):
+    """Raised by `Pipeline.check()` when a pipeline fails schema, option, or pre-flight checks."""
+
+    def __init__(self, report: CheckReport):
+        self.report = report
+        super().__init__(str(report))
+
+
+class RunError(RuntimeError):
+    """Raised by `Pipeline.run(raise_on_error=True)` when ffmpeg exits non-zero."""
+
+    def __init__(self, receipt: Any):
+        self.receipt = receipt
+        detail = str(receipt.report) if getattr(receipt, "report", None) else ""
+        msg = f"ffmpeg exited with code(s) {receipt.exit_codes}"
+        if detail:
+            msg += f":\n{detail}"
+        super().__init__(msg)
+
+
+@dataclasses.dataclass
+class CheckReport:
+    """Combined result of schema, static option-surface, live libav* pre-flight, and input checks."""
+
+    ok: bool
+    schema_errors: list[str] = dataclasses.field(default_factory=list)
+    surface_errors: list[str] = dataclasses.field(default_factory=list)
+    surface_notes: list[str] = dataclasses.field(default_factory=list)
+    preflight_errors: list[str] = dataclasses.field(default_factory=list)
+    input_errors: list[str] = dataclasses.field(default_factory=list)
+    probed_inputs: dict[str, MediaInfo] = dataclasses.field(default_factory=dict)
+    preflight_ms: float = 0.0
+    gaps: list[str] = dataclasses.field(default_factory=list)
+
+    @property
+    def errors(self) -> list[str]:
+        return self.schema_errors + self.surface_errors + self.preflight_errors + self.input_errors
+
+    def __str__(self) -> str:
+        if self.ok:
+            probed_str = (
+                f", {len(self.probed_inputs)} input(s) probed" if self.probed_inputs else ""
+            )
+            return f"ok (pre-flight {self.preflight_ms:.1f} ms{probed_str})"
+        lines = ["Pipeline check failed:"]
+        for err in self.schema_errors:
+            lines.append(f"  [schema] {err}")
+        for err in self.surface_errors:
+            lines.append(f"  [surface] {err}")
+        for err in self.preflight_errors:
+            lines.append(f"  [preflight] {err}")
+        for err in self.input_errors:
+            lines.append(f"  [input] {err}")
+        return "\n".join(lines)
+
+
+class Pipeline:
+    """A typed, serializable ffmpeg media pipeline.
+
+    Wraps an IR document conforming to `ir/ir.schema.json`. Construct one via:
+    - `ffmpeg_sdk.from_cli("ffmpeg -i in.mp4 ...")`
+    - `ffmpeg_sdk.from_ir(doc)` / `Pipeline.from_json(path_or_str)`
+    - High-level helpers (`transcode`, `clip`, `extract_frames`, `thumbnail`, `remux`, `concat`)
+    """
+
+    def __init__(self, ir: dict[str, Any], *, gaps: list[str] | None = None):
+        self._ir: dict[str, Any] = copy.deepcopy(ir)
+        self.gaps: list[str] = list(gaps or [])
+
+    @classmethod
+    def from_cli(cls, command: str | list[str]) -> Pipeline:
+        """Parse an existing ffmpeg command line (string or argv list) into a Pipeline."""
+        ensure_surface()
+        bind_engine_paths()
+        import ir_roundtrip as rt  # type: ignore[import-not-found]
+
+        tokens = shlex.split(command) if isinstance(command, str) else list(command)
+        ir, gaps = rt.parse(tokens)
+        return cls(ir, gaps=gaps)
+
+    @classmethod
+    def from_ir(cls, ir: dict[str, Any]) -> Pipeline:
+        """Wrap an IR dict directly."""
+        return cls(ir)
+
+    @classmethod
+    def from_json(cls, source: str | Path) -> Pipeline:
+        """Load a Pipeline from a JSON file path or JSON string."""
+        if isinstance(source, Path) or (
+            isinstance(source, str) and not source.lstrip().startswith("{")
+        ):
+            data = json.loads(Path(source).read_text(encoding="utf-8"))
+        else:
+            data = json.loads(source)
+        return cls(data)
+
+    def to_ir(self) -> dict[str, Any]:
+        """Return a deep copy of the underlying IR document."""
+        return copy.deepcopy(self._ir)
+
+    def to_json(self, *, indent: int = 2) -> str:
+        """Serialize the IR to JSON."""
+        return json.dumps(self._ir, indent=indent)
+
+    def to_argv(self, *, include_ffmpeg: bool = False) -> list[str]:
+        """Compile this pipeline to an ffmpeg argv list."""
+        ensure_surface()
+        bind_engine_paths()
+        import ir_roundtrip as rt  # type: ignore[import-not-found]
+
+        argv = rt.emit(self._ir)
+        return ["ffmpeg", *argv] if include_ffmpeg else argv
+
+    def to_shell(self) -> str:
+        """Render the compiled ffmpeg command as a shell-quoted string."""
+        return shlex.join(self.to_argv(include_ffmpeg=True))
+
+    def to_ascii(self) -> str:
+        """Render this pipeline's DAG as a terminal-friendly ASCII overview."""
+        from ffmpeg_sdk.viz import render_ascii
+
+        return render_ascii(self._ir)
+
+    def to_mermaid(self) -> str:
+        """Render this pipeline's DAG as a Mermaid `flowchart LR` diagram."""
+        from ffmpeg_sdk.viz import render_mermaid
+
+        return render_mermaid(self._ir)
+
+    def to_dot(self) -> str:
+        """Render this pipeline's DAG as a Graphviz DOT digraph."""
+        from ffmpeg_sdk.viz import render_dot
+
+        return render_dot(self._ir)
+
+    def plan(
+        self,
+        *,
+        workdir: str | Path = ".",
+        overwrite: bool = True,
+    ) -> list[list[str]]:
+        """Return the ordered list of ffmpeg argv invocations this pipeline requires
+        (for example, pass 1 followed by pass 2 for two-pass encoding)."""
+        ensure_surface()
+        bind_engine_paths()
+        import run as runner  # type: ignore[import-not-found]
+
+        return runner.plan(self._ir, Path(workdir), overwrite=overwrite)
+
+    def check(
+        self,
+        *,
+        preflight: bool = True,
+        probe_inputs: bool = False,
+        strict_gaps: bool = True,
+        raise_on_error: bool = True,
+    ) -> CheckReport:
+        """Validate this pipeline against the IR schema, probed AVOption tables, live libav*,
+        and (when `probe_inputs=True`) real input media files on disk via `ffprobe`.
+
+        Catches typos, unparsed CLI switches, invalid enum values, out-of-range numbers,
+        missing codecs/filters, container/codec mismatches, unsupported pixel formats, and
+        (with `probe_inputs=True`) missing files, silent MP4s, out-of-range track selectors,
+        and seeks past EOF before encoding starts.
+        """
+        ensure_surface()
+        bind_engine_paths()
+        import validate_ir  # type: ignore[import-not-found]
+        import validate_surface  # type: ignore[import-not-found]
+
+        validator = validate_ir.validator()
+        schema_errs = validate_ir.errors(validator, self._ir) + validate_ir.cross_ref_checks(
+            self._ir
+        )
+
+        surface = validate_surface.Surface(ensure_surface())
+        surface_errs, surface_notes = validate_surface.validate(self._ir, surface)
+
+        if strict_gaps:
+            for g in self.gaps:
+                if g.startswith("unparsed option "):
+                    tok = g.removeprefix("unparsed option ").strip()
+                    surface_errs.append(
+                        f"CLI option {tok!r} is not recognized by this ffmpeg build"
+                    )
+
+        pf_errs: list[str] = []
+        pf_ms = 0.0
+        if preflight and not schema_errs:
+            ensure_probe()
+            bind_engine_paths()
+            import preflight as preflight_mod  # type: ignore[import-not-found]
+
+            verdict = preflight_mod.preflight(self._ir)
+            pf_ms = verdict.ms
+            if not verdict.ok:
+                for comp, reason in verdict.checks:
+                    if reason != "ok":
+                        pf_errs.append(f"{comp}: {reason}")
+                if not pf_errs and verdict.detail:
+                    pf_errs.append(verdict.detail)
+
+        in_errs: list[str] = []
+        probed_in: dict[str, MediaInfo] = {}
+        if probe_inputs and not schema_errs:
+            in_errs, probed_in = check_inputs(self._ir)
+
+        ok = not (schema_errs or surface_errs or pf_errs or in_errs)
+        report = CheckReport(
+            ok=ok,
+            schema_errors=schema_errs,
+            surface_errors=surface_errs,
+            surface_notes=surface_notes,
+            preflight_errors=pf_errs,
+            input_errors=in_errs,
+            probed_inputs=probed_in,
+            preflight_ms=pf_ms,
+            gaps=list(self.gaps),
+        )
+        if not ok and raise_on_error:
+            raise ValidationError(report)
+        return report
+
+    def run(
+        self,
+        *,
+        backend: str = "cli",
+        check: bool = True,
+        probe_inputs: bool = False,
+        workdir: str | Path | None = None,
+        overwrite: bool = True,
+        on_progress: Callable[[Any], None] | None = None,
+        ffmpeg: str = "ffmpeg",
+        keep_workdir: bool = False,
+        raise_on_error: bool = False,
+    ) -> Any:
+        """Validate (unless `check=False`) and execute this pipeline, returning a `Receipt`.
+
+        `backend="cli"` (default) compiles IR to `ffmpeg` argv.
+        `backend="libav"` runs the IR directly via the isolated C `ffir` libav* worker subprocess.
+        """
+        if backend not in ("cli", "libav"):
+            raise ValueError(f"Unknown backend {backend!r}; expected 'cli' or 'libav'.")
+        if check:
+            self.check(probe_inputs=probe_inputs, raise_on_error=True)
+        if backend == "libav":
+            return self._run_libav(
+                workdir=workdir,
+                overwrite=overwrite,
+                raise_on_error=raise_on_error,
+            )
+
+        ensure_surface()
+        bind_engine_paths()
+        import run as runner  # type: ignore[import-not-found]
+
+        receipt = runner.run(
+            self._ir,
+            workdir=workdir,
+            overwrite=overwrite,
+            on_progress=on_progress,
+            ffmpeg=ffmpeg,
+            keep_workdir=keep_workdir,
+        )
+        if raise_on_error and not receipt.ok:
+            raise RunError(receipt)
+        return receipt
+
+    def _run_libav(
+        self,
+        *,
+        workdir: str | Path | None = None,
+        overwrite: bool = True,
+        raise_on_error: bool = False,
+    ) -> Any:
+        ensure_surface()
+        bind_engine_paths()
+        import run as runner  # type: ignore[import-not-found]
+
+        ffir_bin = ensure_ffir()
+        wd = Path(workdir) if workdir is not None else Path.cwd()
+        wd.mkdir(parents=True, exist_ok=True)
+        ir_exec = copy.deepcopy(self._ir)
+        for inp in ir_exec.get("inputs", []):
+            url = inp.get("url", "")
+            if url and "://" not in url and not url.startswith("pipe:"):
+                p = Path(url)
+                if not p.is_absolute():
+                    inp["url"] = str((Path.cwd() / p).resolve())
+        for o in ir_exec.get("outputs", []):
+            url = o.get("url", "")
+            if url and url != "-" and "://" not in url and not url.startswith("pipe:"):
+                p = Path(url)
+                if not p.is_absolute():
+                    o["url"] = str((wd / p).resolve())
+
+        cmd = [str(ffir_bin), "run", "-", "--json"]
+        if overwrite:
+            cmd.append("--overwrite")
+        res = subprocess.run(
+            cmd,
+            input=json.dumps(ir_exec),
+            capture_output=True,
+            text=True,
+            cwd=str(wd),
+            check=False,
+        )
+        payload = json.loads(res.stdout) if res.stdout.strip().startswith("{") else {}
+        ok = bool(payload.get("ok")) and res.returncode == 0
+        files: list[str] = []
+        partial: list[str] = []
+        for o in ir_exec.get("outputs", []):
+            u = o.get("url", "")
+            if u and Path(u).exists():
+                (files if ok else partial).append(u)
+        receipt = runner.Receipt(
+            argvs=[cmd],
+            exit_codes=[0 if ok else (res.returncode or 1)],
+            files=files,
+            partial=partial,
+            seconds=float(payload.get("seconds", 0.0)),
+            workdir=str(wd),
+            report=None if ok else (payload.get("error") or res.stderr.strip()),
+        )
+        if raise_on_error and not receipt.ok:
+            raise RunError(receipt)
+        return receipt
+
+    def iter_frames(self, *, max_frames: int = 0) -> Iterator[tuple[int, int, bytes]]:
+        """Stream decoded/filtered RGB24 video frames `(width, height, rgb_bytes)` via the C `libav*` worker.
+
+        No output file is muxed and the `ffmpeg` CLI binary is not invoked. Callers with NumPy
+        can reshape directly via `np.frombuffer(rgb, dtype=np.uint8).reshape(h, w, 3)`.
+        """
+        ffir_bin = ensure_ffir()
+        ir_exec = copy.deepcopy(self._ir)
+        for inp in ir_exec.get("inputs", []):
+            url = inp.get("url", "")
+            if url and "://" not in url and not url.startswith("pipe:"):
+                p = Path(url)
+                if not p.is_absolute():
+                    inp["url"] = str((Path.cwd() / p).resolve())
+        cmd = [str(ffir_bin), "frames", "-"]
+        if max_frames > 0:
+            cmd += ["--max", str(max_frames)]
+        res = subprocess.run(
+            cmd,
+            input=json.dumps(ir_exec).encode("utf-8"),
+            capture_output=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(
+                f"ffir frames failed: {res.stderr.decode('utf-8', 'replace').strip()}"
+            )
+        buf = res.stdout
+        pos = 0
+        n = len(buf)
+        while pos + 8 <= n:
+            w, h = struct.unpack_from("<II", buf, pos)
+            pos += 8
+            frame_bytes = w * h * 3
+            if pos + frame_bytes > n:
+                break
+            yield (w, h, buf[pos : pos + frame_bytes])
+            pos += frame_bytes
+
+
+def probe_media(path: str | Path, *, ffprobe: str = "ffprobe") -> dict[str, Any]:
+    """Probe a media file with `ffprobe -of json` and return the parsed format and streams."""
+    p = Path(path)
+    res = subprocess.run(
+        [
+            ffprobe,
+            "-v",
+            "error",
+            "-show_format",
+            "-show_streams",
+            "-of",
+            "json",
+            str(p),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(f"ffprobe failed on {p}: {res.stderr.strip()}")
+    return json.loads(res.stdout)
+
+
+def capabilities() -> dict[str, list[str]]:
+    """Return all codecs, encoders, decoders, filters, formats, and protocols in this build."""
+    idx = ensure_surface()
+    return json.loads((idx / "_names.json").read_text(encoding="utf-8"))

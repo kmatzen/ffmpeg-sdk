@@ -1,0 +1,1047 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/kmatzen/ffmpeg-sdk/1.0.0/ir.schema.json",
+  "title": "FFmpeg Pipeline IR",
+  "description": "A serializable media pipeline isomorphic to ffmpeg's own object model: sources, decode, filtergraph, encode, sinks. It compiles to (a) ffmpeg argv + filter_complex and (b) libav* calls. It adds no capability ffmpeg lacks and removes none: every option the linked build exposes is reachable through an options map, and the escape-hatch nodes carry what the model cannot express. The model exists to give the surface a type, a validator, a diff, and a receipt.",
+  "type": "object",
+  "required": ["ir_version", "inputs", "outputs"],
+  "additionalProperties": false,
+  "properties": {
+    "ir_version": { "const": "1.0.0", "description": "IR contract version. A reader that does not implement this exact major version must refuse the document, not guess." },
+    "title": { "type": "string", "maxLength": 200, "description": "Human label. It is data: it lands in the run receipt, so a receipt says what produced it." },
+    "generator": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Provenance: what produced this document. Two pipelines that differ must be diffable, and a produced file must be traceable to the object that produced it.",
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "source": { "type": "string", "description": "argv string when parsed from a command line, verb name when emitted by a verb" }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The build this IR was generated against, so that 'does this build have libsvtav1' is a recorded fact rather than a doc read.",
+      "properties": {
+        "ffmpeg_version": { "type": "string" },
+        "config_hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{8,64}$" },
+        "census_fingerprint": { "type": "string", "pattern": "^sha256:[0-9a-f]{8,64}$" },
+        "license_class": {
+          "enum": ["LGPL", "GPL", "GPL3", "unknown"],
+          "default": "unknown"
+        },
+        "requires": {
+          "type": "array",
+          "description": "Hard requirements. A run against a build missing one is a typed CapabilityMissing error naming the build it was generated for.",
+          "items": {
+            "type": "object",
+            "required": ["kind", "name"],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": ["encoder", "decoder", "filter", "format", "bsf", "hwaccel", "protocol"]
+              },
+              "name": { "type": "string" },
+              "min_version": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "global": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "threads": { "type": "integer", "minimum": 0, "description": "0 = auto" },
+        "log_level": {
+          "enum": ["quiet", "panic", "fatal", "error", "warning", "info", "verbose", "debug", "trace"]
+        },
+        "cpuflags": { "type": "string" },
+        "cpucount": { "type": "integer", "minimum": 0 },
+        "bitexact": { "type": "boolean", "description": "Reproducible-output mode: no algorithm-specific optimizations." },
+        "copyts": { "type": "boolean", "description": "Propagate input timestamps instead of rebasing to zero." },
+        "start_at_zero": { "type": "boolean" },
+        "copytb": {
+          "enum": ["0", "1", "-1", "source", "input"],
+          "description": "Time-base policy for stream copy. -1 matches source, 0 uses frame/sample rate, 1 copies the input time base."
+        },
+        "auto_conversion_filters": { "type": "boolean", "default": true, "description": "When false, the IR must contain explicit convert nodes for every format change, and the validator refuses an edge it would have to paper over. Set this false in a pipeline you intend to reproduce." },
+        "hw_devices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type", "name"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "type": "string", "description": "videotoolbox, nvdec, vaapi, qsv, vulkan, opencl, d3d11va, ..." },
+              "name": { "type": "string" },
+              "options": { "$ref": "#/$defs/options" }
+            }
+          }
+        },
+        "options": { "$ref": "#/$defs/options", "description": "Global AVOptions, verbatim." }
+      }
+    },
+    "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/input" }
+    },
+    "graphs": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/graph" }
+    },
+    "outputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/output" }
+    },
+    "progress": { "$ref": "#/$defs/progress" },
+    "raw_argv": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Whole-command escape hatch. A document using this is explicitly a CLI-backend document: the libav* backend refuses it with EscapeHatchUnsupported, and the validator says so at validate time rather than at run time.",
+      "properties": {
+        "pre": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "post": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "notes": { "type": "string", "maxLength": 4096, "description": "Human comment. Never affects compilation." }
+  },
+  "$defs": {
+    "time": {
+      "description": "ffmpeg time syntax: seconds as a number, a rational string, hh:mm:ss[.mmm], or a value with a unit suffix.",
+      "anyOf": [
+        { "type": "number", "minimum": 0 },
+        { "type": "string", "pattern": "^(\\d+(\\.\\d+)?([eE][+-]?\\d+)?(s|ms|us|ms|m|h)?|\\d+/\\d+|\\d{1,2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?)$" }
+      ]
+    },
+    "rate": {
+      "description": "Frame rate: a number, a rational, or ffmpeg's abbreviations.",
+      "anyOf": [
+        { "type": "number", "exclusiveMinimum": 0 },
+        { "type": "string", "pattern": "^(\\d+(\\.\\d+)?(e-?\\d+)?|\\d+/\\d+|ntsc|pal|film|23\\.976|29\\.97|59\\.94)$" }
+      ]
+    },
+    "size": {
+      "anyOf": [
+        { "type": "string", "pattern": "^\\d+x\\d+$" },
+        {
+          "type": "array",
+          "items": { "type": "integer", "minimum": -1 },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      ]
+    },
+    "options": {
+      "type": "object",
+      "description": "AVOptions as a map. Keys are ffmpeg's option names; the generated schema (SPEC pillar 2) types the value of every key the pinned build exposes, with its enum names, numeric range, and unit. Until a key is generated for, any scalar is accepted here and validated at run time - the surface is never narrowed by hand.",
+      "propertyNames": { "pattern": "^[a-zA-Z][a-zA-Z0-9_.\\-]*$" },
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": ["string", "number", "boolean"]
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": ["string", "number", "boolean"]
+            }
+          }
+        ]
+      }
+    },
+    "streamSelector": {
+      "description": "A stream selection, isomorphic to ffmpeg's -map operand. Typed so the validator can prove the selection resolves against the input's probed streams.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "file"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "all" },
+            "file": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "file", "media"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "media" },
+            "file": { "type": "string" },
+            "media": { "$ref": "#/$defs/media" },
+            "index": { "type": "integer", "minimum": 0, "description": "Absent = every stream of that media (0:v); present = the nth (0:v:1)." }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "file", "index"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "stream_index" },
+            "file": { "type": "string" },
+            "index": { "type": "integer", "minimum": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "file", "program"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": ["program", "program_id"]
+            },
+            "file": { "type": "string" },
+            "program": { "type": "integer", "minimum": 0 },
+            "index": { "type": "integer", "minimum": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "file", "tag"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "metadata" },
+            "file": { "type": "string" },
+            "tag": { "type": "string" },
+            "value": { "type": "string" }
+          }
+        }
+      ]
+    },
+    "media": {
+      "enum": ["video", "audio", "subtitle", "data", "attachment"]
+    },
+    "sync": {
+      "description": "-map's optional sync operand.",
+      "type": "object",
+      "required": ["file"],
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string" },
+        "media": { "$ref": "#/$defs/media" },
+        "index": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "mapping": {
+      "type": "object",
+      "required": ["select"],
+      "additionalProperties": false,
+      "properties": {
+        "select": { "$ref": "#/$defs/streamSelector" },
+        "negate": { "type": "boolean", "default": false, "description": "-map -0:a: disable matching streams." },
+        "sync": { "$ref": "#/$defs/sync" },
+        "map_index": { "type": "integer", "minimum": 0, "description": "0-based position among this output's `-map` arguments. Which stream is stream 0 is ffmpeg semantics, not cosmetics: a compiler that reorders `-map` renumbers the output." }
+      }
+    },
+    "seek": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Where to start, and what starting means. ffmpeg's -ss is input seek before -i and output seek after -i, and the two differ in cost, accuracy, and timestamp base; that difference is a mode, not a field order.",
+      "properties": {
+        "at": { "$ref": "#/$defs/time" },
+        "to": { "$ref": "#/$defs/time" },
+        "duration": { "$ref": "#/$defs/time" },
+        "relative_to_eof": { "type": "boolean", "default": false, "description": "-sseof" },
+        "mode": {
+          "enum": ["input", "output", "exact", "frame", "safe"],
+          "default": "input",
+          "description": "input: seek to the preceding keyframe, cheap, timestamps shift. output: decode-and-discard to the exact point, exact, slow. exact: input seek then discard to the exact point. frame: seek by frame index. safe: mpegts discontinuity-safe."
+        },
+        "by_timestamp": { "type": "boolean", "description": "-seek_timestamp: treat -ss as an absolute timestamp rather than an offset." }
+      },
+      "oneOf": [
+        {
+          "required": ["duration"],
+          "not": {
+            "required": ["to"]
+          }
+        },
+        {
+          "required": ["to"],
+          "not": {
+            "required": ["duration"]
+          }
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": ["to"]
+              },
+              {
+                "required": ["duration"]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "input": {
+      "type": "object",
+      "required": ["id", "url"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][A-Za-z0-9_]*$", "description": "Referenced by graphs and mappings in place of ffmpeg's positional file index." },
+        "url": { "type": "string", "minLength": 1, "description": "Path, URL, device spec, pipe:, fd:, lavfi source. Protocol set is the linked build's." },
+        "format": { "type": "string", "description": "-f, forced demuxer. Required for a pipe." },
+        "options": { "$ref": "#/$defs/options", "description": "Demuxer and protocol AVOptions." },
+        "written": { "$ref": "#/$defs/written_options" },
+        "seek": { "$ref": "#/$defs/seek" },
+        "loops": { "type": "integer", "description": "-stream_loop; -1 is infinite." },
+        "ts_offset": { "$ref": "#/$defs/time", "description": "-itsoffset" },
+        "read_rate": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "-re / -readrate, the pacing that makes a file behave like a live source.",
+          "properties": {
+            "speed": {
+              "type": ["number", "string"]
+            },
+            "native": { "type": "boolean", "description": "-re: read at the input's native rate, which is what makes a file behave like a live source." },
+            "initial_burst": { "$ref": "#/$defs/time" },
+            "catchup": {
+              "type": ["number", "string"]
+            }
+          }
+        },
+        "hwaccel": {
+          "type": "object",
+          "required": ["name"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string" },
+            "device": { "type": "string" },
+            "output_format": { "type": "string", "description": "-hwaccel_output_format, e.g. videotoolbox_vld" },
+            "fallback": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Ordered software decoders to try when the hardware path is unavailable. A declared chain is testable; a try/except around a decoder open is not."
+            }
+          }
+        },
+        "find_stream_info": { "type": "boolean", "description": "-find_stream_info: probe by decoding. Off by default for a known-format pipe." },
+        "codec_default": { "type": "string", "description": "-c <name> before -i: the decoder for every stream of this input." },
+        "decoders": {
+          "type": "array",
+          "description": "A decoder forced per media type (-c:v h264_cuvid). Input-side state: it selects a decoder, not an encoder.",
+          "items": {
+            "type": "object",
+            "required": ["media", "codec"],
+            "additionalProperties": false,
+            "properties": {
+              "media": { "$ref": "#/$defs/media" },
+              "codec": { "type": "string" }
+            }
+          }
+        },
+        "thread_queue_size": { "type": "integer", "minimum": 0 },
+        "raw": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Verbatim per-file argv, placed immediately before -i url. Round-trips, and the validator warns that it is opaque."
+        }
+      }
+    },
+    "graph": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^g[A-Za-z0-9_]*$" },
+        "nodes": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/node" }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["from", "to"],
+            "additionalProperties": false,
+            "properties": {
+              "from": { "$ref": "#/$defs/pad" },
+              "to": { "$ref": "#/$defs/pad" }
+            }
+          }
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "filter_threads": { "type": "integer", "minimum": 0 },
+            "complex_threads": { "type": "integer", "minimum": 0 },
+            "buffered_frames": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "hw_device": { "type": "string", "description": "-filter_hw_device: the device name from global.hw_devices" },
+        "raw": { "type": "string", "description": "The raw-filterstring escape hatch: a verbatim -filter_complex body, kept as a node-bearing graph so it still validates (parse + configure in a probe), serializes, and reports progress. Every verb compiles to the graph; this field is how you leave the model without leaving the SDK.", "minLength": 1 },
+        "raw_exports": {
+          "type": "object",
+          "description": "For a raw graph: which named labels inside it are inputs (pad refs) and which are outputs. Required when a raw graph participates in links.",
+          "propertyNames": { "pattern": "^pad_[A-Za-z0-9_]+$" },
+          "additionalProperties": { "type": "string" }
+        },
+        "spelling": {
+          "type": "object",
+          "description": "How the person wrote the graph, so the compiler can put the argv back. A pad has several names that mean the same thing (`[0:v]` and a generated label), and only one of them is what they typed.",
+          "additionalProperties": false,
+          "properties": {
+            "per_stream_labels": {
+              "type": "object",
+              "required": ["input", "output"],
+              "additionalProperties": false,
+              "properties": {
+                "input": { "type": "string" },
+                "output": { "type": "string" }
+              },
+              "description": "The names the IR gave the implicit ends of a labelled per-stream chain (`[0:v]` in, a generated label out), recorded so the compiler strips them and writes the chain back as -vf text."
+            },
+            "per_stream": { "type": "boolean", "description": "True for a graph that came from a per-stream -vf/-af chain: it compiles back to that flag, not to -filter_complex." },
+            "chains": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "description": "Filter node ids in written order, one list per `;` chain."
+            },
+            "labels_in": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "description": "Per chain head, the pad specs written before it: `0:v` for `[0:v]`."
+            },
+            "labels_out": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "description": "Per chain tail, the output labels written after it."
+            }
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "required": ["nodes", "links"],
+          "not": {
+            "required": ["raw"]
+          }
+        },
+        {
+          "required": ["raw"],
+          "not": {
+            "required": ["nodes"]
+          }
+        }
+      ]
+    },
+    "pad": {
+      "type": "object",
+      "required": ["node"],
+      "additionalProperties": false,
+      "properties": {
+        "node": { "type": "string" },
+        "pad": { "type": "integer", "minimum": 0, "default": 0 },
+        "media": { "$ref": "#/$defs/media", "description": "Declared pad media type. The validator refuses to link an audio pad to a video pad, which is the class of filtergraph mistake ffmpeg reports at run time." }
+      }
+    },
+    "node": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "id"],
+          "additionalProperties": false,
+          "description": "A libavfilter instance. `filter` is the exact filter name; `options` keys are validated against the generated schema for that filter, including its enum names and numeric ranges.",
+          "properties": {
+            "kind": { "const": "filter" },
+            "id": { "type": "string", "pattern": "^n[A-Za-z0-9_]*$" },
+            "filter": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$" },
+            "options": { "$ref": "#/$defs/options" },
+            "spelling": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "How these arguments were written in argv. `positional` lists the options given by position (`scale=640:-2` is w then h), `aliases` maps a canonical option to the name it was written with (`fade=t=in` writes the option `type`). The values belong to the IR; the argv the SDK compiles is the one the person asked for.",
+              "properties": {
+                "positional": {
+                  "type": "array",
+                  "items": { "type": "string" }
+                },
+                "aliases": {
+                  "type": "object",
+                  "additionalProperties": { "type": "string" }
+                }
+              }
+            },
+            "input_pads": { "type": "integer", "minimum": 1 },
+            "output_pads": { "type": "integer", "minimum": 1, "description": "For split/asplit/splitn and friends, whose pad count is dynamic: declare it, so the link check has something to check against." }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "id", "input"],
+          "additionalProperties": false,
+          "description": "Decoded frames from one input stream enter the graph here. Carries the decoder's output format, so a conversion is visible where it actually happens.",
+          "properties": {
+            "kind": { "const": "decode" },
+            "id": { "type": "string", "pattern": "^d[A-Za-z0-9_]*$" },
+            "input": { "type": "string" },
+            "select": { "$ref": "#/$defs/streamSelector" },
+            "options": { "$ref": "#/$defs/options", "description": "Decoder AVOptions." },
+            "time_base": { "type": "string", "pattern": "^\\d+:\\d+$" },
+            "raw": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "id", "output"],
+          "additionalProperties": false,
+          "description": "Frames leave the graph into an output stream. In the argv backend this becomes a labeled pad consumed by -map; in the libav* backend it is a buffersink.",
+          "properties": {
+            "kind": { "const": "encode" },
+            "id": { "type": "string", "pattern": "^e[A-Za-z0-9_]*$" },
+            "output": { "type": "string" },
+            "stream": { "type": "integer", "minimum": 0, "description": "Index into outputs[].streams" },
+            "format": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "The format the encoder requires. An unsatisfied requirement is a negotiation failure the validator reports before the run.",
+              "properties": {
+                "pix_fmts": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "minItems": 1
+                },
+                "sample_fmts": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "minItems": 1
+                },
+                "sample_rates": {
+                  "type": "array",
+                  "items": { "type": "integer" },
+                  "minItems": 1
+                },
+                "channel_layouts": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "minItems": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "id", "media"],
+          "additionalProperties": false,
+          "description": "An explicit conversion. swscale and swresample are graph nodes here, not invisible side effects: every pixel-format, sample-rate, and channel-layout change in a pipeline is visible in a diff of the IR.",
+          "properties": {
+            "kind": { "const": "convert" },
+            "id": { "type": "string", "pattern": "^c[A-Za-z0-9_]*$" },
+            "media": { "$ref": "#/$defs/media" },
+            "pix_fmt": { "type": "string" },
+            "color_space": { "type": "string" },
+            "color_range": {
+              "enum": ["tv", "pc", "mpeg", "jpeg", "unspecified"]
+            },
+            "color_primaries": { "type": "string" },
+            "color_trc": { "type": "string" },
+            "frame_rate": { "$ref": "#/$defs/rate" },
+            "frame_rate_mode": {
+              "enum": ["cfr", "vfr", "passthrough", "drop", "dup"]
+            },
+            "size": { "$ref": "#/$defs/size" },
+            "sample_fmt": { "type": "string" },
+            "sample_rate": { "type": "integer", "minimum": 1 },
+            "channel_layout": { "type": "string" },
+            "algorithm": { "type": "string", "description": "Scaler/interpolator name (bicubic, lanczos, neighbor, ...)" },
+            "options": { "$ref": "#/$defs/options" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "id", "source"],
+          "additionalProperties": false,
+          "description": "The verbatim-filter escape hatch: one filter's argument string, uninterpreted. Kept as a node, so it participates in links, validation, serialization, and progress.",
+          "properties": {
+            "kind": { "const": "raw_filter" },
+            "id": { "type": "string", "pattern": "^x[A-Za-z0-9_]*$" },
+            "source": { "type": "string", "minLength": 1 },
+            "input_pads": { "type": "integer", "minimum": 0 },
+            "output_pads": { "type": "integer", "minimum": 0 },
+            "exports": {
+              "type": "object",
+              "propertyNames": { "type": "string" },
+              "additionalProperties": { "type": "string" },
+              "description": "Labels inside the fragment that the IR may link to."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "id", "media", "as"],
+          "additionalProperties": false,
+          "description": "Names a pad, so a link can target a graph output by name. The IR is the language; this is how a fragment hands a pad to the typed model.",
+          "properties": {
+            "kind": { "const": "label" },
+            "id": { "type": "string", "pattern": "^l[A-Za-z0-9_]*$" },
+            "media": { "$ref": "#/$defs/media" },
+            "as": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" }
+          }
+        }
+      ]
+    },
+    "output": {
+      "type": "object",
+      "required": ["id", "url"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][A-Za-z0-9_]*$" },
+        "url": { "type": "string", "minLength": 1 },
+        "format": { "type": "string", "description": "-f, forced muxer. Required for a pipe." },
+        "options": { "$ref": "#/$defs/options", "description": "Muxer AVOptions (movflags, -movflags +faststart, segment options, ...)." },
+        "written": { "$ref": "#/$defs/written_options" },
+        "mappings": {
+          "type": "array",
+          "description": "The -map list, in order. When absent, ffmpeg's implicit best-stream selection applies, and the validator reports which streams it selects.",
+          "items": { "$ref": "#/$defs/mapping" }
+        },
+        "streams": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/outputStream" }
+        },
+        "codec_default": { "type": "string", "description": "-c <name> with no stream specifier: the codec for every stream the output accepts. `copy` is the remux pipeline." },
+        "metadata_strip": { "type": "boolean", "description": "-map_metadata -1: start the output with no metadata, which is not the same as carrying none." },
+        "seek": { "$ref": "#/$defs/seek" },
+        "duration_limit": { "$ref": "#/$defs/time", "description": "-t" },
+        "shortest": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "buffer_duration": { "$ref": "#/$defs/time" }
+          }
+        },
+        "on_exists": {
+          "enum": ["fail", "overwrite", "rename"],
+          "default": "fail",
+          "description": "-n / -y. The SDK default is fail: a pipeline that silently overwrites a file is a lost artifact."
+        },
+        "map_metadata": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["from"],
+            "additionalProperties": false,
+            "properties": {
+              "from": { "type": "string" },
+              "kind": {
+                "enum": ["global", "stream", "chapter", "program", "channel_layout"]
+              },
+              "index": { "type": "integer", "minimum": 0 },
+              "to_index": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "map_chapters": {
+          "type": ["string", "null"],
+          "description": "input id; null strips chapters, which is what -map_chapters -1 means."
+        },
+        "metadata": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["key", "value"],
+            "additionalProperties": false,
+            "properties": {
+              "key": { "type": "string", "minLength": 1 },
+              "value": { "type": "string" },
+              "spec": { "type": "string" }
+            }
+          }
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file"],
+            "additionalProperties": false,
+            "properties": {
+              "file": { "type": "string" },
+              "mime": { "type": "string" },
+              "name": { "type": "string" },
+              "options": { "$ref": "#/$defs/options" }
+            }
+          }
+        },
+        "programs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["streams"],
+            "additionalProperties": false,
+            "properties": {
+              "title": { "type": "string" },
+              "streams": {
+                "type": "array",
+                "items": { "type": "integer" },
+                "minItems": 1
+              },
+              "options": { "$ref": "#/$defs/options" }
+            }
+          }
+        },
+        "stream_groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["streams"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "integer", "minimum": 0 },
+              "streams": {
+                "type": "array",
+                "items": { "type": "integer" },
+                "minItems": 1
+              },
+              "options": { "$ref": "#/$defs/options" }
+            }
+          }
+        },
+        "stream_ids": {
+          "type": "object",
+          "propertyNames": { "type": "string" },
+          "additionalProperties": { "type": "integer" }
+        },
+        "target": { "type": "string", "description": "-target: vcd, svcd, dvd, dv, dv50 with optional pal-/ntsc-/film- prefix" },
+        "file_size_limit": { "type": "string" },
+        "recording_timestamp": { "type": "string" },
+        "mux_delay": { "$ref": "#/$defs/time" },
+        "mux_preload": { "$ref": "#/$defs/time" },
+        "sdp_file": { "type": "string" },
+        "data_frames": { "type": "integer", "minimum": 0 },
+        "media_policies": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "video": {
+              "enum": ["auto", "disable", "force"]
+            },
+            "audio": {
+              "enum": ["auto", "disable", "force"]
+            },
+            "subtitle": {
+              "enum": ["auto", "disable", "force"]
+            },
+            "data": {
+              "enum": ["auto", "disable", "force"]
+            },
+            "attachment": {
+              "enum": ["auto", "disable", "force"]
+            }
+          },
+          "description": "-vn / -an / -sn / -dn and their forcing forms."
+        },
+        "raw": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "outputStream": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One output stream: which source feeds it, which encoder encodes it, and every option that encoder accepts.",
+      "required": ["source"],
+      "properties": {
+        "source": {
+          "description": "What feeds this stream: an input mapping, or a graph pad.",
+          "oneOf": [
+            { "$ref": "#/$defs/mapping" },
+            {
+              "type": "object",
+              "required": ["graph", "pad"],
+              "additionalProperties": false,
+              "properties": {
+                "graph": { "type": "string" },
+                "pad": { "type": "string" }
+              }
+            }
+          ]
+        },
+        "codec": { "type": "string", "description": "Encoder name, 'copy', or absent for the muxer default. A name the pinned build lacks is a CapabilityMissing at validate time." },
+        "codec_spelling": { "type": "string", "description": "the token the person wrote when it was the alias form (-vcodec, -acodec), so the argv comes back as it went in" },
+        "options": { "$ref": "#/$defs/options", "description": "Encoder AVOptions: preset, profile, tune, -x264-params, cpu-used, tile-columns, everything the build exposes." },
+        "written": { "$ref": "#/$defs/written_options" },
+        "rc": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Rate control, typed, because -crf / -cqp / -b:v / -maxrate / -bufsize combinations are a legality question ffmpeg answers only by behaving strangely.",
+          "properties": {
+            "mode": {
+              "enum": ["default", "crf", "cqp", "vbr", "abr", "cbr", "qscale"]
+            },
+            "crf": { "type": "number" },
+            "qp": { "type": "integer", "minimum": 0, "maximum": 81 },
+            "bitrate": {
+              "anyOf": [
+                { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?[kKmMgG]?$" },
+                { "type": "number", "minimum": 0 }
+              ],
+              "description": "A bit rate as ffmpeg spells it (4M, 192k) or as a plain number. `-b:v 0` is not a typo: with -crf on VP9/AV1 it means 'no target bitrate', and a string-only type rejects the idiomatic command."
+            },
+            "max_rate": {
+              "anyOf": [
+                { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?[kKmMgG]?$" },
+                { "type": "number", "minimum": 0 }
+              ],
+              "description": "A bit rate as ffmpeg spells it (4M, 192k) or as a plain number. `-b:v 0` is not a typo: with -crf on VP9/AV1 it means 'no target bitrate', and a string-only type rejects the idiomatic command."
+            },
+            "min_rate": {
+              "anyOf": [
+                { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?[kKmMgG]?$" },
+                { "type": "number", "minimum": 0 }
+              ],
+              "description": "A bit rate as ffmpeg spells it (4M, 192k) or as a plain number. `-b:v 0` is not a typo: with -crf on VP9/AV1 it means 'no target bitrate', and a string-only type rejects the idiomatic command."
+            },
+            "buffer_size": {
+              "anyOf": [
+                { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?[kKmMgG]?$" },
+                { "type": "number", "minimum": 0 }
+              ],
+              "description": "A bit rate as ffmpeg spells it (4M, 192k) or as a plain number. `-b:v 0` is not a typo: with -crf on VP9/AV1 it means 'no target bitrate', and a string-only type rejects the idiomatic command."
+            },
+            "qmin": { "type": "number" },
+            "qmax": { "type": "number" },
+            "qcompress": { "type": "number" },
+            "qscale": { "type": "number", "minimum": 0, "description": "-q / -qscale: the codec's own quality scale (fixed-quality VBR). The legal range is the encoder's, and the generated surface types it per encoder." },
+            "two_pass": {
+              "type": "object",
+              "required": ["passes"],
+              "additionalProperties": false,
+              "properties": {
+                "passes": { "type": "integer", "minimum": 1, "maximum": 3 },
+                "log_prefix": { "type": "string" }
+              }
+            },
+            "rc_override": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "spelling": {
+              "type": "object",
+              "description": "The CLI name each rate-control knob was written with, per key. -crf on libx264 and -cq on h264_nvenc are the same intent in two encoders' words, and a pipeline that loses which one it asked for cannot be reproduced.",
+              "propertyNames": {
+                "enum": ["crf", "bitrate", "max_rate", "min_rate", "buffer_size", "qscale"]
+              },
+              "additionalProperties": { "type": "string" }
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "mode": { "const": "cbr" }
+                },
+                "required": ["mode"]
+              },
+              "then": {
+                "required": ["bitrate", "max_rate", "buffer_size"]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "mode": { "const": "crf" }
+                },
+                "required": ["mode"]
+              },
+              "then": {
+                "required": ["crf"]
+              }
+            }
+          ]
+        },
+        "bitstream_filters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["filter"],
+            "additionalProperties": false,
+            "properties": {
+              "filter": { "type": "string" },
+              "options": { "$ref": "#/$defs/options" }
+            }
+          },
+          "description": "-bsf. The Annex-B/AVCC question (aac_adtstoasc, h264_mp4toannexb, av1_metadata) is a stream field, not tribal knowledge."
+        },
+        "frames": { "type": "integer", "minimum": 0 },
+        "media": { "$ref": "#/$defs/media", "description": "Asserted media type. A selector resolving to a different media than this is a validation error, not a surprise at mux time." },
+        "filter_string": { "type": "string", "description": "-vf / -af: ffmpeg's per-stream filter sugar. It compiles to a graph whose input is this stream, and is carried verbatim because parsing a filter string is the P1 generated schema's job, not this one's." },
+        "fps": { "$ref": "#/$defs/rate" },
+        "fps_max": { "$ref": "#/$defs/rate" },
+        "fps_mode": {
+          "enum": ["auto", "cfr", "vfr", "passthrough", "drop", "dup"]
+        },
+        "pix_fmt": { "type": "string" },
+        "sample_rate": { "type": "integer", "minimum": 1 },
+        "channel_layout": { "type": "string" },
+        "sample_fmt": { "type": "string" },
+        "aspect": { "type": "string" },
+        "time_base": { "type": "string", "pattern": "^\\d+:\\d+$" },
+        "enc_time_base": { "type": "string", "pattern": "^-?\\d+:\\d+$" },
+        "ts_scale": { "type": "string" },
+        "tag": { "type": "string" },
+        "profile": { "type": "string" },
+        "level": { "type": "string" },
+        "preset": { "type": "string" },
+        "disposition": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "all": { "type": "boolean", "description": "ffmpeg's flags shorthand: `0`/`none` clears every disposition bit at once, `all`/`-1` sets them" },
+            "spelling": { "type": "string", "description": "the token as written when it was the numeric form (`0`, `-1`), so the argv comes back as it went in" },
+            "default": { "type": "boolean" },
+            "dub": { "type": "boolean" },
+            "original": { "type": "boolean" },
+            "comment": { "type": "boolean" },
+            "lyrics": { "type": "boolean" },
+            "karaoke": { "type": "boolean" },
+            "forced": { "type": "boolean" },
+            "hearing_impaired": { "type": "boolean" },
+            "visual_impaired": { "type": "boolean" },
+            "clean_effects": { "type": "boolean" },
+            "attached_pic": { "type": "boolean" },
+            "timed_thumbnails": { "type": "boolean" },
+            "non_diegetic": { "type": "boolean" },
+            "captions": { "type": "boolean" },
+            "descriptions": { "type": "boolean" },
+            "metadata": { "type": "boolean" },
+            "dependent": { "type": "boolean" },
+            "still_image": { "type": "boolean" }
+          }
+        },
+        "language": { "type": "string", "pattern": "^[a-zA-Z]{2,3}(-[A-Za-z0-9]+)*$" },
+        "title": { "type": "string" },
+        "metadata": { "$ref": "#/$defs/output/properties/metadata" },
+        "display_matrix": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "rotation": { "type": "number", "description": "degrees, counter-clockwise" },
+            "hflip": { "type": "boolean" },
+            "vflip": { "type": "boolean" }
+          },
+          "description": "-display_rotation/-display_hflip/-display_vflip: the container's display matrix, which is what rotation actually is."
+        },
+        "force_key_frames": {
+          "type": "object",
+          "required": ["at"],
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "type": "array",
+              "items": { "type": "string" },
+              "minItems": 1,
+              "description": "Timestamps, expressions (n*30), source, or forced chunks."
+            },
+            "min_interval": { "$ref": "#/$defs/time" },
+            "source": { "type": "boolean" }
+          }
+        },
+        "discard": {
+          "enum": ["none", "default", "nokey", "all"]
+        },
+        "copy_initial_keyframes": { "type": "boolean" },
+        "copy_prior_to_seek": { "type": "boolean", "description": "-copypriorss: keep frames before the -ss point when stream-copying." },
+        "graph_reinit": {
+          "enum": ["auto", "all", "keyframe", "never"]
+        },
+        "drop_changed": { "type": "boolean" },
+        "mux_queue": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "packets": { "type": "integer", "minimum": 1 },
+            "bytes_threshold": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "bits_per_raw_sample": { "type": "integer", "minimum": 0 },
+        "fix_sub_duration": { "type": "boolean" },
+        "fix_sub_duration_heartbeat": { "type": "boolean" },
+        "canvas_size": { "$ref": "#/$defs/size" },
+        "timecode": { "type": "string" },
+        "raw": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "map_index": { "type": "integer", "minimum": 0, "description": "0-based position among this output's `-map` arguments. Which stream is stream 0 is ffmpeg semantics, not cosmetics: a compiler that reorders `-map` renumbers the output." }
+      }
+    },
+    "progress": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Progress is part of the pipeline, so that a run is observable and cancellable. The CLI backend compiles this to -progress pipe:1 -nostats and parses the key=value stream; the libav* backend reads it from the stats callbacks.",
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "period": { "$ref": "#/$defs/time", "description": "-stats_period" },
+        "url": { "type": "string", "description": "-progress <url> as typed. Runtime plumbing, not pipeline data: the caller picks the sink, and pipe:2 is what the CLI backend defaults to." },
+        "fields": {
+          "type": "array",
+          "items": {
+            "enum": ["frame", "fps", "stream_.*_q", "bitrate", "total_size", "out_time_us", "out_time_ms", "out_time", "dup_frames", "drop_frames", "speed", "progress", "time_pos"]
+          },
+          "description": "The fields ffmpeg's -progress emits; requesting a field the build does not emit is a validation error, not a missing key at 2 a.m."
+        },
+        "cancel": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "file": { "type": "string", "description": "Cooperative cancellation: create this file, the run stops at the next packet boundary." },
+            "deadline": { "type": "string", "description": "Wall-clock deadline (ISO 8601)." },
+            "max_bytes": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "receipt": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "path": { "type": "string", "description": "Where to write the run receipt: IR hash, argv, ffmpeg version and config, exit code, resource use." },
+            "include_ir": { "type": "boolean", "default": true }
+          }
+        }
+      }
+    },
+    "written_options": {
+      "type": "array",
+      "description": "Options exactly as the person wrote them, in argv order: the printer's contract. The semantic maps (`options`, `rc`, `force_key_frames`, \u2026) are what validation reads; this is what emit prints. A printer that re-derives argv from the semantic model renames and drops \u2014 measured on the corpus, a bare `-crf 23` came back as `-crf:v 23` and `-pix_fmt`, `-ar`, `-ch_layout`, `-r`, `-fps_mode`, `-force_key_frames`, `-pass`, `-passlogfile` came back absent. The argv round-trip gate's spelling check proves the contract holds.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["token", "value"],
+        "properties": {
+          "token": { "type": "string", "description": "The option as written, specifier and all: `-c:v`, `-crf`, `-disposition:a:0`." },
+          "value": { "type": "string", "description": "Its argument as written, untyped: the semantic maps carry the meaning." }
+        }
+      }
+    }
+  }
+}

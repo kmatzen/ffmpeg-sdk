@@ -1,0 +1,117 @@
+{
+  "title": "leaving the model: a raw filter node, raw per-file argv, raw global argv",
+  "inputs": [
+    {
+      "id": "in0",
+      "url": "udp://239.0.0.1:5000",
+      "format": "mpegts",
+      "options": {
+        "buffer_size": "4194304",
+        "fifo_size": "1024"
+      },
+      "raw": [
+        "-readrate",
+        "1"
+      ]
+    }
+  ],
+  "graphs": [
+    {
+      "id": "g0",
+      "nodes": [
+        {
+          "kind": "decode",
+          "id": "d0",
+          "input": "in0",
+          "select": {
+            "kind": "media",
+            "file": "in0",
+            "media": "video",
+            "index": 0
+          }
+        },
+        {
+          "kind": "raw_filter",
+          "id": "x0",
+          "source": "tmix=frames=5:weights='1 1 1 1 1',nlmeans=s=3:p=7:r=5",
+          "input_pads": 1,
+          "output_pads": 1
+        },
+        {
+          "kind": "label",
+          "id": "l0",
+          "media": "video",
+          "as": "vout"
+        }
+      ],
+      "links": [
+        {
+          "from": {
+            "node": "d0",
+            "pad": 0,
+            "media": "video"
+          },
+          "to": {
+            "node": "x0",
+            "pad": 0,
+            "media": "video"
+          }
+        },
+        {
+          "from": {
+            "node": "x0",
+            "pad": 0,
+            "media": "video"
+          },
+          "to": {
+            "node": "l0",
+            "pad": 0,
+            "media": "video"
+          }
+        }
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "id": "out0",
+      "url": "out.mp4",
+      "streams": [
+        {
+          "source": {
+            "graph": "g0",
+            "pad": "vout"
+          },
+          "codec": "libx264",
+          "rc": {
+            "mode": "crf",
+            "crf": 18
+          }
+        }
+      ],
+      "raw": [
+        "-movflags",
+        "+faststart"
+      ]
+    }
+  ],
+  "raw_argv": {
+    "post": [
+      "-max_muxing_queue_size",
+      "9999"
+    ]
+  },
+  "notes": "The raw nodes keep validating (graph parse) and keep serializing; the libav* backend refuses this document with EscapeHatchUnsupported, and says so at validate time, not 40% into the encode.",
+  "ir_version": "1.0.0",
+  "generator": {
+    "name": "ffmpeg-sdk",
+    "version": "0.0-spec",
+    "source": "hand-written example"
+  },
+  "target": {
+    "ffmpeg_version": "9.0.2",
+    "config_hash": "sha256:d5c46877044dc47c",
+    "census_fingerprint": "sha256:1a2b3c4d5e6f7081",
+    "license_class": "GPL"
+  }
+}

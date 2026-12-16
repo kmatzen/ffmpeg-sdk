@@ -1,0 +1,24 @@
+Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'in.mp4':
+  Metadata:
+    major_brand     : isom
+    minor_version   : 512
+    compatible_brands: isomiso2avc1mp41
+    encoder         : Lavf63.16.100
+  Duration: 00:00:02.00, start: 0.000000, bitrate: 250 kb/s
+  Stream #0:0[0x1](und): Video: h264 (High 4:4:4 Predictive) (avc1 / <addr>), yuv444p(progressive), 320x240 [SAR 1:1 DAR 4:3], 170 kb/s, 25 fps, 25 tbr, 12800 tbn (default)
+    Metadata:
+      handler_name    : VideoHandler
+      encoder         : Lavc63.24.100 libx264
+  Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, mono, fltp, 68 kb/s (default)
+    Metadata:
+      handler_name    : SoundHandler
+Stream mapping:
+  Stream #0:0 -> #0:0 (h264 (native) -> rawvideo (native))
+[mp4 @ <addr>] Could not find tag for codec rawvideo in stream #0, codec not currently supported in container
+[out#0/mp4 @ <addr>] Could not write header (incorrect codec parameters ?): Invalid argument
+[vf#0:0 @ <addr>] Error sending frames to consumers: Invalid argument
+[vf#0:0 @ <addr>] Task finished with error: Invalid argument
+[vf#0:0 @ <addr>] Terminating thread with error: Invalid argument
+[out#0/mp4 @ <addr>] Nothing was written into output file, because at least one of its streams received no packets.
+frame=    0 fps=0.0 q=0.0 Lsize=       0KiB time=N/A bitrate=N/A speed=N/A elapsed=0:00:00.00    
+Conversion failed!

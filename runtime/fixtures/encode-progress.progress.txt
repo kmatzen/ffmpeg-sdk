@@ -1,0 +1,12 @@
+frame=50
+fps=0.00
+stream_0_0_q=-1.0
+bitrate= 249.8kbits/s
+total_size=62447
+out_time_us=2000000
+out_time_ms=2000000
+out_time=00:00:02.000000
+dup_frames=0
+drop_frames=0
+speed= 150x
+progress=end

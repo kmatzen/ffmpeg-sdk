@@ -1,0 +1,31 @@
+{
+  "inputs": [
+    {
+      "id": "in0",
+      "url": "in.mp4",
+      "seek": {
+        "at": "10s",
+        "to": "15s",
+        "duration": "5s",
+        "mode": "exact"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "id": "out0",
+      "url": "o.mp4",
+      "streams": [
+        {
+          "source": {
+            "select": {
+              "kind": "all",
+              "file": "in0"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "ir_version": "1.0.0"
+}

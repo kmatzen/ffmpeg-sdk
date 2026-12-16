@@ -1,0 +1,26 @@
+{
+  "inputs": [
+    {
+      "id": "in0",
+      "url": "in.mp4"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "out0",
+      "url": "o.mp4",
+      "streams": [
+        {
+          "source": {
+            "select": {
+              "kind": "all",
+              "file": "in0"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "surround_mode": "7.1",
+  "ir_version": "1.0.0"
+}

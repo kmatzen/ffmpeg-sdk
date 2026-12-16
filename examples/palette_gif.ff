@@ -1,0 +1,20 @@
+# High-quality palette-optimized GIF using media literals and automatic stream splitting
+#
+# Check:   ffmpeg-sdk check   examples/palette_gif.ff
+# Compile: ffmpeg-sdk compile examples/palette_gif.ff --set width=320
+# Run:     ffmpeg-sdk run     examples/palette_gif.ff --set in=clip.mp4 --set out=clip.gif
+
+param in    : Path = "in.mp4"
+param out   : Path = "out.gif"
+param rate  : Rate = 12fps
+param width : Int  = 480
+
+src = open($in)
+
+fn to_gif(video: Video, rate: Rate = 12fps, width: Int = 480) -> Video {
+  prep = video |> fps(rate) |> scale(width, -2, flags: "lanczos")
+  pal  = prep |> palettegen
+  paletteuse([prep, pal])
+}
+
+(src.v |> to_gif(rate: $rate, width: $width)) -> $out { gif }

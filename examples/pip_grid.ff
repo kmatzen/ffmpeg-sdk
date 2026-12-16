@@ -1,0 +1,41 @@
+# 2x2 mosaic + bordered picture-in-picture + intro fade + audio mix + dual HD/preview outputs
+#
+# Check:   ffmpeg-sdk check   examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
+# Compile: ffmpeg-sdk compile examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
+# Run:     ffmpeg-sdk run     examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
+
+import "./helpers.ff"
+
+param in          : Path = "in.mp4"
+param cam         : Path = "cam.mp4"
+param hd_out      : Path = "hd.mp4"
+param preview_out : Path = "preview.mp4"
+param cell        : Size = 640x360
+param pip_width   : Int  = 240
+param intro_len   : Time = 0.5s
+param body_end    : Time = 1.5s
+
+main = open($in)
+cam  = open($cam)
+
+# Paired Clip slicing + fade_in operates on BOTH video and audio in sync
+intro = main[0s..$intro_len] |> scale($cell.w * 2, $cell.h * 2) |> fade_in(0.25s)
+body  = main[$intro_len..$body_end]
+cam_b = cam[0s..1s]
+
+mosaic = grid(2x2, [
+  body.v,
+  cam_b.v,
+  body.v |> hflip,
+  cam_b.v |> vflip,
+], cell: $cell)
+
+master = clip(
+  video: pip(mosaic, body.v, width: $pip_width),
+  audio: body.a * -2dB & cam_b.a * -6dB,
+)
+
+final = intro ++ master
+
+final -> $hd_out      { h264(crf: 20, faststart), aac(192k) }
+final -> $preview_out { scale(640x360), h264(crf: 24), aac(128k) }

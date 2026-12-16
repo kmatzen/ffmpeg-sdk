@@ -1,0 +1,187 @@
+{
+  "build": {
+    "ffmpeg": "9.1",
+    "census_fingerprint": "sha256:61b8c5ec8a23a076"
+  },
+  "failures": {
+    "unknown-encoder": {
+      "args": [
+        "-i",
+        "in.mp4",
+        "-c:v",
+        "libx2644",
+        "-y",
+        "out.mp4"
+      ],
+      "rc": 8,
+      "class": "unknown_encoder",
+      "token": "libx2644",
+      "bytes": 849
+    },
+    "unknown-filter": {
+      "args": [
+        "-i",
+        "in.mp4",
+        "-vf",
+        "scal=1920:1080",
+        "-y",
+        "out.mp4"
+      ],
+      "rc": 234,
+      "class": "unknown_filter",
+      "token": "scal",
+      "bytes": 957
+    },
+    "missing-input": {
+      "args": [
+        "-i",
+        "nosuchfile.mp4",
+        "-y",
+        "out.mp4"
+      ],
+      "rc": 254,
+      "class": "missing_input",
+      "token": "nosuchfile.mp4",
+      "bytes": 157
+    },
+    "unknown-option": {
+      "args": [
+        "-nosuchoption",
+        "1",
+        "-i",
+        "in.mp4",
+        "-y",
+        "out.mp4"
+      ],
+      "rc": 8,
+      "class": "unknown_option",
+      "token": "-nosuchoption",
+      "bytes": 88
+    },
+    "bad-duration": {
+      "args": [
+        "-i",
+        "in.mp4",
+        "-ss",
+        "12x34",
+        "-y",
+        "out.mp4"
+      ],
+      "rc": 234,
+      "class": "bad_value",
+      "token": "12x34",
+      "bytes": 804
+    },
+    "unmapped-stream": {
+      "args": [
+        "-i",
+        "in.mp4",
+        "-map",
+        "5:v",
+        "-y",
+        "out.mp4"
+      ],
+      "rc": 234,
+      "class": "no_matching_stream",
+      "token": "5:v",
+      "bytes": 856
+    },
+    "bad-pix-fmt": {
+      "args": [
+        "-i",
+        "in.mp4",
+        "-pix_fmt",
+        "nosuchfmt",
+        "-y",
+        "out.mp4"
+      ],
+      "rc": 234,
+      "class": "unknown_pixel_format",
+      "token": "nosuchfmt",
+      "bytes": 825
+    },
+    "unlabelled-pad": {
+      "args": [
+        "-i",
+        "in.mp4",
+        "-filter_complex",
+        "[0:v]scale=160:120[bad]",
+        "-map",
+        "[bad2]",
+        "-y",
+        "out.mp4"
+      ],
+      "rc": 234,
+      "class": "unknown_label",
+      "token": "bad2",
+      "bytes": 875
+    },
+    "missing-filter": {
+      "args": [
+        "-i",
+        "in.mp4",
+        "-vf",
+        "drawtext=text=hi:fontfile=/nope",
+        "-y",
+        "out.mp4"
+      ],
+      "rc": 8,
+      "class": "unknown_filter",
+      "token": "drawtext",
+      "bytes": 806
+    },
+    "codec-in-container": {
+      "args": [
+        "-i",
+        "in.mp4",
+        "-c:v",
+        "rawvideo",
+        "-an",
+        "-f",
+        "mp4",
+        "-y",
+        "out.mp4"
+      ],
+      "rc": 234,
+      "class": "codec_incompatible",
+      "token": "rawvideo",
+      "bytes": 1382
+    }
+  },
+  "progress": {
+    "encode-progress": {
+      "args": [
+        "-i",
+        "in.mp4",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-c:a",
+        "aac",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        "-y",
+        "out.mp4"
+      ],
+      "rc": 0,
+      "lines": 12
+    },
+    "copy-progress": {
+      "args": [
+        "-i",
+        "in.mp4",
+        "-c",
+        "copy",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        "-y",
+        "out.mp4"
+      ],
+      "rc": 0,
+      "lines": 12
+    }
+  }
+}
