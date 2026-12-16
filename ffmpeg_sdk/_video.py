@@ -1,0 +1,103 @@
+"""Private ctypes bridge to ffir_video.h. No dependency on FFmpeg struct layouts."""
+
+from __future__ import annotations
+
+import ctypes as ct
+from functools import lru_cache
+import hashlib
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import tempfile
+
+from ._engine import C_DIR, _state_root
+
+
+class Info(ct.Structure):
+    _fields_ = [
+        (name, ct.c_int)
+        for name in "width height fps_num fps_den tb_num tb_den matrix range primaries transfer".split()
+    ] + [("pts", ct.c_int64), ("duration", ct.c_int64)]
+
+
+Handle = ct.c_void_p
+
+
+def _compile():
+    pkgs = ["libavcodec", "libavformat", "libavutil", "libswscale"]
+    flags = subprocess.check_output(["pkg-config", "--cflags", "--libs", *pkgs], text=True)
+    versions = subprocess.check_output(["pkg-config", "--modversion", *pkgs])
+    source = C_DIR / "ffir_video.c"
+    digest = hashlib.sha256(
+        source.read_bytes()
+        + source.with_suffix(".h").read_bytes()
+        + flags.encode()
+        + versions
+        + os.uname().machine.encode()
+    ).hexdigest()
+    # A user-private cache also works when site-packages is read-only.
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "ffmpeg-sdk"
+    try:
+        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    except OSError:
+        cache = _state_root()
+        cache.mkdir(parents=True, exist_ok=True)
+    target = cache / f"video-{digest}.so"
+    if not target.exists():
+        with tempfile.TemporaryDirectory(dir=cache) as tmp:
+            output = Path(tmp) / "video.so"
+            link = "-dynamiclib" if sys.platform == "darwin" else "-shared"
+            subprocess.run(
+                [
+                    *shlex.split(os.environ.get("CC", "cc")),
+                    link,
+                    "-fPIC",
+                    "-O2",
+                    "-std=c11",
+                    str(source),
+                    "-o",
+                    str(output),
+                    *shlex.split(flags),
+                ],
+                check=True,
+            )
+            os.replace(output, target)
+    return target
+
+
+@lru_cache(maxsize=1)
+def library():
+    lib = ct.CDLL(str(_compile()))
+    ptr, number, string = Handle, ct.c_int, ct.c_char_p
+    out, info = ct.POINTER(ptr), ct.POINTER(Info)
+
+    def bind(name, result, *args):
+        fn = getattr(lib, "ffir_" + name)
+        fn.argtypes = args
+        fn.restype = result
+        setattr(lib, name, fn)
+
+    bind("video_error", None, number, string, ct.c_size_t)
+    bind("reader_open", number, out, string, info)
+    bind("reader_read", number, ptr, out, info)
+    bind("reader_seek_frame", number, ptr, ct.c_int64)
+    bind("reader_close", None, ptr)
+    bind("frame_retain", ptr, ptr)
+    bind("frame_release", None, ptr)
+    bind("frame_format", string, ptr)
+    bind("frame_plane", ptr, ptr, number, ct.POINTER(number))
+    bind("frame_convert", number, ptr, string, number, number, out)
+    bind("writer_open", number, out, string, info, string, string, string, string)
+    bind("writer_write", number, ptr, ptr, ct.c_size_t, number)
+    bind("writer_close", number, ptr)
+    return lib
+
+
+def check(rc):
+    if rc < 0:
+        message = ct.create_string_buffer(256)
+        library().video_error(rc, message, len(message))
+        raise OSError(rc, message.value.decode(errors="replace"))
+    return rc

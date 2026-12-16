@@ -1,0 +1,73 @@
+#pragma once
+#include "ffir_video.h"
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+namespace ffir {
+inline int checked(int result) {
+    if (result < 0) {
+        char error[256] = {};
+        ffir_video_error(result, error, sizeof(error));
+        throw std::runtime_error(error);
+    }
+    return result;
+}
+
+// Copies share a retained frame. A borrowed plane must not outlive its owner.
+class Frame {
+    std::shared_ptr<ffir_frame> handle;
+public:
+    ffir_video_info info{};
+    Frame() = default;
+    Frame(ffir_frame* f, ffir_video_info metadata)
+        : handle(f, ffir_frame_release), info(metadata) {}
+    explicit operator bool() const { return bool(handle); }
+    const uint8_t* plane(int index, int& stride) const {
+        return ffir_frame_plane(handle.get(), index, &stride);
+    }
+    Frame convert(const char* format, int matrix = 2, int range = 0) const {
+        ffir_frame* out = nullptr;
+        checked(ffir_frame_convert(handle.get(), format, matrix, range, &out));
+        auto converted = info;
+        converted.matrix = 0;
+        converted.range = 2;
+        return Frame(out, converted);
+    }
+};
+
+class VideoReader {
+    std::unique_ptr<ffir_reader, decltype(&ffir_reader_close)> handle{nullptr, ffir_reader_close};
+public:
+    ffir_video_info info{};
+    explicit VideoReader(const std::string& path) {
+        ffir_reader* reader = nullptr;
+        checked(ffir_reader_open(&reader, path.c_str(), &info));
+        handle.reset(reader);
+    }
+    void seek(int64_t index) { checked(ffir_reader_seek_frame(handle.get(), index)); }
+    Frame read() {
+        ffir_frame* f = nullptr;
+        ffir_video_info metadata{};
+        checked(ffir_reader_read(handle.get(), &f, &metadata));
+        return Frame(f, metadata);
+    }
+};
+
+class VideoWriter {
+    std::unique_ptr<ffir_writer, decltype(&ffir_writer_close)> handle{nullptr, ffir_writer_close};
+public:
+    VideoWriter(const std::string& path, const ffir_video_info& info,
+                const char* encoder = "ffv1", const char* input = "bgr24",
+                const char* pixel_format = "bgr0", const char* params = nullptr) {
+        ffir_writer* writer = nullptr;
+        checked(ffir_writer_open(&writer, path.c_str(), &info, encoder, input, pixel_format, params));
+        handle.reset(writer);
+    }
+    void write(const uint8_t* data, size_t size, int stride) {
+        checked(ffir_writer_write(handle.get(), data, size, stride));
+    }
+    void close() { checked(ffir_writer_close(handle.release())); }
+};
+}

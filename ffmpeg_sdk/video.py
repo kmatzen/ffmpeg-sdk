@@ -1,0 +1,316 @@
+"""In-process, video-only sessions backed by the native ffir ABI."""
+
+from __future__ import annotations
+
+import ctypes as ct
+from fractions import Fraction
+import os
+from pathlib import Path
+import weakref
+
+from . import color as colors
+from ._video import Handle, Info, check, library
+
+_FORMATS = {"rgb24": "u1", "bgr24": "u1", "rgb48le": "<u2", "bgr48le": "<u2"}
+
+
+def _path(path):
+    path = Path(path).absolute()
+    if "\x00" in str(path):
+        raise ValueError("Invalid path")
+    return os.fsencode(path)
+
+
+class Frame:
+    """A retained native frame. Converted arrays keep their storage alive."""
+
+    def __init__(self, handle, info, index, override=None):
+        self._handle = handle
+        self._release = weakref.finalize(self, library().frame_release, handle)
+        self._info = info
+        self.index = index
+        self.width, self.height = info.width, info.height
+        self.time_base = Fraction(info.tb_num, info.tb_den)
+        self.pts = None if info.pts == -(1 << 63) else info.pts
+        self.timestamp = self.pts * self.time_base if self.pts is not None else None
+        self.duration = info.duration * self.time_base if info.duration > 0 else None
+        self.source_color = colors.ColorSpec._from_info(info)
+        self.color = override or self.source_color
+        self.format = library().frame_format(handle).decode()
+
+    def numpy(self, format="bgr24", *, copy=False):
+        """Packed code values, without a transfer function or gamut change."""
+        import numpy as np
+
+        if format not in _FORMATS:
+            raise ValueError(f"Expected one of {tuple(_FORMATS)}")
+        native = library()
+        handle = Handle()
+        matrix, range_code, _, _ = self.color._codes()
+        check(
+            native.frame_convert(
+                self._handle, format.encode(), matrix, range_code, ct.byref(handle)
+            )
+        )
+        stride = ct.c_int()
+        address = native.frame_plane(handle, 0, ct.byref(stride))
+        dtype = np.dtype(_FORMATS[format])
+        row = self.width * 3 * dtype.itemsize
+        if not address or abs(stride.value) < row:
+            native.frame_release(handle)
+            raise RuntimeError("Invalid native plane")
+        offset = max(0, -stride.value * (self.height - 1))
+        size = abs(stride.value) * (self.height - 1) + row
+        buf = (ct.c_uint8 * size).from_address(address - offset)
+        weakref.finalize(buf, native.frame_release, handle)
+        array = np.ndarray(
+            (self.height, self.width, 3),
+            dtype=dtype,
+            buffer=buf,
+            offset=offset,
+            strides=(stride.value, 3 * dtype.itemsize, dtype.itemsize),
+        )
+        if copy:
+            return array.copy()
+        array.flags.writeable = False
+        return array
+
+    def to_linear(self, *, reference_white_nits=100):
+        """Float32 RGB with source primaries and 1.0 at reference white."""
+        if reference_white_nits <= 0:
+            raise ValueError("Expected positive reference white")
+        values = self.numpy("rgb48le").astype("float32") / 65535
+        linear = colors._transfer(values, self.color.transfer)
+        return (linear * (100 / reference_white_nits)).astype("float32")
+
+    def preview(self):
+        """Tone-map to an 8-bit sRGB preview using luminance-based Reinhard."""
+        import numpy as np
+
+        rgb = self.to_linear()
+        if self.color.primaries == "bt2020":
+            rgb = (
+                rgb
+                @ np.array(
+                    [
+                        [1.66049, -0.58764, -0.07285],
+                        [-0.12455, 1.1329, -0.00835],
+                        [-0.01815, -0.10058, 1.11873],
+                    ]
+                ).T
+            )
+        elif self.color.primaries != "bt709":
+            raise ValueError("Preview requires BT.709 or BT.2020 primaries")
+        y = np.maximum(rgb @ [0.2126, 0.7152, 0.0722], 0)
+        mapped = rgb / (1 + y[..., None])
+        return np.rint(255 * colors._transfer(mapped, "srgb", encode=True).clip(0, 1)).astype(
+            "uint8"
+        )
+
+    def __dlpack_device__(self):
+        return (1, 0)
+
+    def __dlpack__(self, **kwargs):
+        # DLPack consumers can mutate memory. Never hand them decoder buffers.
+        return self.numpy("rgb24", copy=True).__dlpack__(**kwargs)
+
+
+class VideoReader:
+    """Persistent local-file reader. read() returns None at EOF."""
+
+    def __init__(self, path, *, color=None):
+        self._path = Path(path).absolute()
+        self._override = color
+        native = library()
+        self._handle = Handle()
+        info = Info()
+        check(native.reader_open(ct.byref(self._handle), _path(path), ct.byref(info)))
+        self._close = weakref.finalize(self, native.reader_close, self._handle)
+        self.width, self.height = info.width, info.height
+        self.fps = Fraction(info.fps_num, info.fps_den) if info.fps_num and info.fps_den else None
+        self.color = color or colors.ColorSpec._from_info(info)
+        self.position = 0
+        self._index = None
+
+    def __enter__(self):
+        if not self._close.alive:
+            raise ValueError("Reader closed")
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def close(self):
+        self._close()
+
+    def read(self):
+        if not self._close.alive:
+            raise ValueError("Reader closed")
+        out, info = Handle(), Info()
+        if not check(library().reader_read(self._handle, ct.byref(out), ct.byref(info))):
+            return None
+        self.position += 1
+        return Frame(out, info, self.position - 1, self._override)
+
+    def __iter__(self):
+        return iter(self.read, None)
+
+    def build_index(self):
+        """Presentation timestamps as exact fractions. Does not move this cursor."""
+        if self._index is None:
+            with VideoReader(self._path) as scan:
+                self._index = tuple(frame.timestamp for frame in scan)
+        return self._index
+
+    def seek_frame(self, index):
+        if not self._close.alive:
+            raise ValueError("Reader closed")
+        if not isinstance(index, int) or not 0 <= index < 2**63:
+            raise IndexError(index)
+        if self._index is not None and index >= len(self._index):
+            raise IndexError(index)
+        rc = library().reader_seek_frame(self._handle, index)
+        if rc < 0:
+            # Recover a known cursor after a scan that reached EOF.
+            check(library().reader_seek_frame(self._handle, 0))
+            self.position = 0
+            if rc == -541478725:  # AVERROR_EOF
+                raise IndexError(index)
+            check(rc)
+        self.position = index
+
+    def seek_time(self, seconds, *, mode="nearest"):
+        times = self.build_index()
+        if not times or None in times:
+            raise ValueError("Time seeking requires presentation timestamps")
+        target = times[0] + Fraction(str(seconds))
+        if mode == "nearest":
+            index = min(range(len(times)), key=lambda n: abs(times[n] - target))
+        elif mode == "exact":
+            index = times.index(target)
+        else:
+            raise ValueError("Expected nearest or exact")
+        self.seek_frame(index)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return (self[n] for n in range(*index.indices(len(self.build_index()))))
+        if index < 0:
+            index += len(self.build_index())
+        self.seek_frame(index)
+        frame = self.read()
+        if frame is None:
+            raise IndexError(index)
+        return frame
+
+
+class VideoWriter:
+    """Constant-rate video writer. FFV1 defaults to lossless packed RGB."""
+
+    def __init__(
+        self,
+        path,
+        *,
+        width,
+        height,
+        fps,
+        codec="ffv1",
+        format="bgr24",
+        pixel_format=None,
+        color=None,
+        hdr10=None,
+        overwrite=False,
+    ):
+        if format not in _FORMATS:
+            raise ValueError("Unsupported input format")
+        rate = Fraction(str(fps)).limit_denominator(1000000)
+        if not all(
+            isinstance(x, int) and 0 < x < 2**31
+            for x in (width, height, rate.numerator, rate.denominator)
+        ):
+            raise ValueError("Invalid dimensions or frame rate")
+        if Path(path).exists() and not overwrite:
+            raise FileExistsError(path)
+        if hdr10 is not None:
+            if (
+                codec != "libx265"
+                or color not in (None, colors.BT2020_PQ)
+                or pixel_format not in (None, "yuv420p10le")
+                or not format.endswith("48le")
+            ):
+                raise ValueError("HDR10 requires libx265, 16-bit input and BT.2020 PQ Main10")
+            color, pixel_format = colors.BT2020_PQ, "yuv420p10le"
+        if codec == "ffv1" and pixel_format is None:
+            pixel_format = "bgr0" if format.endswith("24") else "gbrp16le"
+        pixel_format = pixel_format or "yuv420p"
+        if pixel_format.startswith("yuv420") and (width % 2 or height % 2):
+            raise ValueError("4:2:0 requires even dimensions")
+        self.color = color or (
+            colors.SRGB if pixel_format in ("bgr0", "gbrp16le") else colors.BT709
+        )
+        self.width, self.height, self.fps = width, height, rate
+        self.format = format
+        self.position = 0
+        self._handle = Handle()
+        info = Info(width, height, rate.numerator, rate.denominator, 0, 0, *self.color._codes())
+        native = library()
+        check(
+            native.writer_open(
+                ct.byref(self._handle),
+                _path(path),
+                ct.byref(info),
+                codec.encode(),
+                format.encode(),
+                pixel_format.encode(),
+                hdr10._params() if hdr10 is not None else None,
+            )
+        )
+        self._close = weakref.finalize(self, native.writer_close, self._handle)
+
+    def __enter__(self):
+        if not self._close.alive:
+            raise ValueError("Writer closed")
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def close(self):
+        if self._close.alive:
+            check(self._close())
+
+    def write(self, image):
+        import numpy as np
+
+        if not self._close.alive:
+            raise ValueError("Writer closed")
+        if isinstance(image, Frame):
+            image = image.numpy(self.format)
+        array = np.asarray(image)
+        if array.shape != (self.height, self.width, 3) or array.dtype != np.dtype(
+            _FORMATS[self.format]
+        ):
+            raise ValueError(f"Expected {self.height}x{self.width}x3 {self.format}")
+        array = np.ascontiguousarray(array)
+        check(
+            library().writer_write(self._handle, array.ctypes.data, array.nbytes, array.strides[0])
+        )
+        self.position += 1
+
+    def write_linear(self, rgb):
+        """RGB floats in output primaries, with 1.0 representing 100 nits."""
+        import numpy as np
+
+        values = np.asarray(rgb)
+        if not np.issubdtype(values.dtype, np.floating) or not np.isfinite(values).all():
+            raise ValueError("Expected finite linear-light floats")
+        encoded = colors._transfer(values, self.color.transfer, encode=True)
+        if self.format.startswith("bgr"):
+            encoded = encoded[..., ::-1]
+        dtype = _FORMATS[self.format]
+        self.write(np.rint(encoded.clip(0, 1) * np.iinfo(dtype).max).astype(dtype))
+
+    def consume(self, frames, transform=None):
+        """Synchronous processing with one frame in flight and writer backpressure."""
+        for frame in frames:
+            self.write(transform(frame) if transform else frame)

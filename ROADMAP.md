@@ -1,0 +1,37 @@
+# Frame-oriented media runtime
+
+The acceptance target is a Framewright reader and writer that use the public
+SDK for media operations. Framewright should own OpenCV conventions and UI
+defaults. The SDK should own decoding, timing, buffers, conversion, encoding
+and validation. The existing pipeline IR remains the serializable job format.
+
+The version numbers below are planning targets. A working subset does not
+mean a milestone has shipped. See [session examples and limitations](docs/video.md).
+
+| Target | Available in this branch | Remaining acceptance criteria |
+| --- | --- | --- |
+| 0.2 · Sessions | Persistent video reader and constant-rate writer, C ABI, retained frames, borrowed planes, owned NumPy copies, incremental pipeline output | Integrate shared decoder and encoder internals with the graph executor, add cancellation of blocked input, and package native binaries for supported platforms |
+| 0.3 · Timing and color | Presentation-order decoding, exact frame access, in-memory timestamp index, nearest and exact time selection, packed 8/16-bit output, matrix and range overrides | Accelerate seeks with verified keyframe landings, persist indexes with source invalidation, expose full chroma and color provenance, and verify changes midstream |
+| 0.4 · HDR and precision | RGB FFV1, PQ and HLG decoding to linear light, sRGB preview, HEVC Main10 PQ output with static mastering and content-light metadata | Validate custom mastering primaries, add alternative tone curves, dynamic metadata diagnostics, dithering and a tested H.264 lossless profile |
+| 0.5 · Application processing | Synchronous frame transforms with writer backpressure | Add named external source, transform and sink nodes to the IR and .ff language. Bind callbacks separately at execution. Test cancellation, audio synchronization and bounded queues across branches |
+| 0.6 · Bindings | CMake library, C++ RAII API, optional OpenCV adapter | Run Framewright's own compatibility suite against an SDK-backed implementation, ship Node and browser packages, and validate in-memory WASM I/O without subprocesses |
+| 0.7 · Devices | CPU DLPack export with an isolated mutable allocation | Device negotiation, hardware-backed frames, explicit transfers, synchronization and GPU DLPack lifetime tests on real hardware |
+
+## Release gates
+
+1. Compare random reads with sequential decoding, including B-frames, VFR,
+   nonzero timestamps, missing metadata and unknown frame counts. Report
+   unavailable precision explicitly. Never infer an exact frame number from average FPS.
+2. Keep retained frames readable after seeks and close. Exercise padded rows,
+   strided arrays, early termination, repeated close and encoder drain under
+   sanitizers. Measure peak memory on long inputs independently of duration.
+3. Preserve pixel values for RGB lossless profiles. Check PQ and HLG against
+   published transfer curves, inspect encoded tags and side data, and test
+   channel order and range with known patterns.
+4. Keep libav and OpenCV optional at the Python import boundary. Test source,
+   installed wheel, C and C++ consumers. Run the existing pipeline and byte
+   identity gates alongside session tests.
+5. Port Framewright incrementally. Start with FFV1 round trips, then seek,
+   HDR and OpenCV reference lifetime tests. Retain the existing backend until
+   the same corpus passes both implementations. Track copies and throughput
+   as well as correctness.

@@ -37,6 +37,9 @@ from ffmpeg_sdk.pipeline import (
 )
 from ffmpeg_sdk.probe import MediaInfo, check_inputs, probe_info
 from ffmpeg_sdk.verbs import clip, extract_frames, remux, thumbnail, transcode
+from ffmpeg_sdk import color
+from ffmpeg_sdk.color import ColorSpec, HDR10Metadata
+from ffmpeg_sdk.video import Frame, VideoReader, VideoWriter
 from ffmpeg_sdk.viz import render_ascii, render_dot, render_mermaid
 
 from_cli = Pipeline.from_cli
@@ -47,6 +50,7 @@ from_json = Pipeline.from_json
 decompile = to_dsl
 
 __all__ = [
+    "color", "ColorSpec", "HDR10Metadata", "Frame", "VideoReader", "VideoWriter",
     "Bitrate",
     "CheckReport",
     "Clip",

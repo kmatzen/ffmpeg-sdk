@@ -1,0 +1,148 @@
+"""Conformance tests for retained video frames and persistent sessions."""
+
+import gc
+import subprocess
+import sys
+from fractions import Fraction
+
+import pytest
+
+import ffmpeg_sdk as ff
+
+np = pytest.importorskip("numpy")
+
+
+def clip(tmp_path, fmt="bgr24"):
+    path = tmp_path / "pixels.mkv"
+    dtype = np.uint8 if fmt == "bgr24" else np.uint16
+    pixels = np.random.default_rng(0).integers(0, np.iinfo(dtype).max, (6, 48, 64, 3), dtype=dtype)
+    with ff.VideoWriter(path, width=64, height=48, fps=25, format=fmt) as writer:
+        for image in pixels:
+            writer.write(image[:, ::-1])
+    return path, pixels[:, :, ::-1]
+
+
+@pytest.mark.parametrize("fmt", ["bgr24", "rgb48le"])
+def test_lossless_retention_and_precision(tmp_path, fmt):
+    path, expected = clip(tmp_path, fmt)
+    with ff.VideoReader(path) as reader:
+        assert reader.fps == 25
+        first = reader.read()
+        assert first.pts == 0 and first.timestamp == 0
+        view = first.numpy(fmt)
+        assert not view.flags.writeable
+        for frame in reader:
+            np.testing.assert_array_equal(frame.numpy(fmt), expected[frame.index])
+        assert reader.read() is None
+    del first, reader
+    gc.collect()
+    np.testing.assert_array_equal(view, expected[0])
+
+
+def test_seek_index_and_transform(tmp_path):
+    path, expected = clip(tmp_path)
+    with ff.VideoReader(path) as reader:
+        assert reader.build_index() == tuple(Fraction(i, 25) for i in range(6))
+        assert reader.position == 0
+        for index in [5, 0, 4, 2, -1]:
+            np.testing.assert_array_equal(reader[index].numpy(), expected[index])
+        reader.seek_time(0.04, mode="exact")
+        assert reader.read().index == 1
+        assert [f.index for f in reader[1:5:2]] == [1, 3]
+        with pytest.raises(IndexError):
+            reader[6]
+        reader.seek_frame(0)
+        dest = tmp_path / "inverted.mkv"
+        with ff.VideoWriter(dest, width=64, height=48, fps=25) as writer:
+            writer.consume(reader, lambda f: 255 - f.numpy())
+    with ff.VideoReader(dest) as reader:
+        for f in reader:
+            np.testing.assert_array_equal(f.numpy(), 255 - expected[f.index])
+
+
+def test_errors_and_close(tmp_path):
+    path, _ = clip(tmp_path)
+    with pytest.raises(FileExistsError):
+        ff.VideoWriter(path, width=64, height=48, fps=25)
+    with pytest.raises(OSError):
+        ff.VideoReader(tmp_path / "absent.mp4")
+    with ff.VideoReader(path) as reader:
+        with pytest.raises(IndexError):
+            reader[20]
+        assert reader.read().index == 0
+    reader.close()
+    with pytest.raises(ValueError):
+        reader.read()
+    with ff.VideoWriter(tmp_path / "new.mkv", width=64, height=48, fps=25) as writer:
+        for bad in [np.zeros((64, 48, 3), np.uint8), np.zeros((48, 64, 3), np.uint16)]:
+            with pytest.raises(ValueError):
+                writer.write(bad)
+        writer.write(np.zeros((48, 64, 3), np.uint8))
+    writer.close()
+    with pytest.raises(ValueError):
+        writer.write(bad)
+
+
+def test_linear_light_and_dlpack(tmp_path):
+    path, _ = clip(tmp_path)
+    with ff.VideoReader(path, color=ff.color.SRGB) as reader:
+        f = reader.read()
+        assert f.to_linear().dtype == np.float32
+        assert f.preview().shape == (48, 64, 3)
+        np.testing.assert_array_equal(np.from_dlpack(f), f.numpy("rgb24"))
+    for transfer in ["srgb", "pq", "bt709"]:
+        x = np.array([0.0, 0.001, 0.1, 0.5, 1.0])
+        encoded = ff.color._transfer(x, transfer, encode=True)
+        np.testing.assert_allclose(ff.color._transfer(encoded, transfer), x, atol=1e-6)
+
+
+def test_hdr10_tags_and_flush(tmp_path):
+    if "libx265" not in subprocess.check_output(["ffmpeg", "-hide_banner", "-encoders"], text=True):
+        pytest.skip("HEVC encoder unavailable")
+    path = tmp_path / "hdr.mp4"
+    with ff.VideoWriter(
+        path,
+        width=64,
+        height=64,
+        fps=Fraction(30000, 1001),
+        codec="libx265",
+        format="rgb48le",
+        hdr10=ff.HDR10Metadata(),
+    ) as writer:
+        for value in (0.1, 1.0, 4.0):
+            writer.write_linear(np.full((64, 64, 3), value, dtype=np.float32))
+    with ff.VideoReader(path) as reader:
+        frames = list(reader)
+        assert len(frames) == 3
+        assert frames[0].color == ff.color.BT2020_PQ
+        assert frames[0].format == "yuv420p10le"
+        assert frames[-1].to_linear().mean() > 2
+    probe = subprocess.check_output(
+        ["ffprobe", "-v", "error", "-show_frames", str(path)], text=True
+    )
+    assert "Mastering display metadata" in probe
+    assert "max_content=1000" in probe
+
+
+def test_streaming_worker_can_be_closed_early(monkeypatch):
+    import ffmpeg_sdk.pipeline as pipeline
+
+    # A worker that cannot exit until the consumer closes proves incremental delivery.
+    script = (
+        "import sys, time, struct; sys.stdout.buffer.write(struct.pack('<II',1,1)+b'abc');"
+        "sys.stdout.flush(); time.sleep(30)"
+    )
+    original = subprocess.Popen
+    workers = []
+
+    def launch(cmd, **kwargs):
+        workers.append(original([sys.executable, "-c", script], **kwargs))
+        return workers[-1]
+
+    monkeypatch.setattr(pipeline, "ensure_ffir", lambda: "unused")
+    monkeypatch.setattr(pipeline.subprocess, "Popen", launch)
+    frames = ff.Pipeline.from_ir({"inputs": []}).iter_frames()
+    assert next(frames) == (1, 1, b"abc")
+    assert workers[0].poll() is None
+    frames.close()
+    assert workers[0].poll() is not None

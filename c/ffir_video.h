@@ -1,0 +1,48 @@
+#ifndef FFIR_VIDEO_H
+#define FFIR_VIDEO_H
+#include <stdint.h>
+#include <stddef.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Independent, single-threaded sessions. Negative results are AVERROR values.
+ * No public struct contains libav types. ABI version 1. */
+typedef struct ffir_reader ffir_reader;
+typedef struct ffir_writer ffir_writer;
+typedef struct ffir_frame ffir_frame;
+typedef struct {
+    int width, height, fps_num, fps_den, tb_num, tb_den;
+    int matrix, range, primaries, transfer; /* libav color enums */
+    int64_t pts, duration; /* INT64_MIN means missing PTS */
+} ffir_video_info;
+
+void ffir_video_error(int code, char *message, size_t size);
+int ffir_reader_open(ffir_reader **out, const char *path, ffir_video_info *info);
+/* 1 = frame, 0 = EOF. The caller owns the returned reference. */
+int ffir_reader_read(ffir_reader *, ffir_frame **out, ffir_video_info *info);
+/* Exact presentation order. A backward seek reopens the source. */
+int ffir_reader_seek_frame(ffir_reader *, int64_t index);
+void ffir_reader_close(ffir_reader *);
+ffir_frame *ffir_frame_retain(const ffir_frame *);
+void ffir_frame_release(ffir_frame *);
+const char *ffir_frame_format(const ffir_frame *);
+/* Borrowed plane valid while its frame reference is alive. */
+const uint8_t *ffir_frame_plane(const ffir_frame *, int plane, int *stride);
+/* RGB24/BGR24/RGB48LE/BGR48LE. matrix and range override source tags,
+ * or use 2 (unspecified matrix) and 0 (unspecified range) for auto. */
+int ffir_frame_convert(const ffir_frame *, const char *format, int matrix,
+                       int range, ffir_frame **out);
+
+/* Constant-rate video. 'info' describes encoded color and frame rate.
+ * input_format is packed RGB/BGR. HEVC parameters are optional. */
+int ffir_writer_open(ffir_writer **out, const char *path, const ffir_video_info *info,
+                     const char *encoder, const char *input_format,
+                     const char *pixel_format, const char *hevc_params);
+int ffir_writer_write(ffir_writer *, const uint8_t *data, size_t bytes, int stride);
+/* Finalizes the stream and destroys the handle, even on failure. */
+int ffir_writer_close(ffir_writer *);
+#ifdef __cplusplus
+}
+#endif
+#endif
