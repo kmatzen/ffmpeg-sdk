@@ -1,6 +1,7 @@
 // The consumer uses only the installed C++ interface and its transitive link dependencies.
 #include <ffir_video.hpp>
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 int main() {
@@ -38,6 +39,22 @@ int main() {
             return 3;
     }
     std::remove(path);
+    if (const char *backend = std::getenv("FFIR_TEST_DEVICE")) {
+        ffir::Frame uploaded;
+        {
+            ffir::VideoDevice device(backend);
+            uploaded = retained.upload(device);
+        }
+        int stride = 0;
+        if (uploaded.plane(0, stride) || std::string(uploaded.device()) != backend)
+            return 7;
+        try {
+            uploaded.convert("rgb24");
+            return 8;
+        } catch (const std::runtime_error &) {
+            retained = uploaded.download();
+        }
+    }
     auto bgr = retained.convert("bgr24");
     int stride = 0;
     auto data = bgr.plane(0, stride);

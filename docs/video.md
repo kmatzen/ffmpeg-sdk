@@ -50,6 +50,62 @@ reader closure. `np.from_dlpack(frame)` exports CPU RGB24 through a private
 copy because DLPack consumers can write. Use `frame.numpy("rgb24")` when a
 read-only view suffices. Do not call one session concurrently.
 
+## Devices and transfers
+
+Decoding defaults to CPU. `ff.device_types()` lists the backends compiled
+into the loaded FFmpeg libraries. Opening a `VideoDevice` checks whether
+the backend can create a context. Actual decoding also depends on the
+codec, profile, driver and hardware. An explicit request fails at open
+or decode if FFmpeg cannot supply frames on the selected backend.
+
+```python
+import ffmpeg_sdk as ff
+
+# For an H.264 input on macOS.
+with ff.VideoDevice("videotoolbox") as device:
+    with ff.VideoReader("source.mp4", device=device) as reader:
+        frame = reader[0]
+        print(frame.device, frame.format, frame.signal.format)
+
+# The frame owns a reference to its storage after both contexts close.
+cpu = frame.download()
+rgb = cpu.to_bytes("rgb24")
+```
+
+For one reader, `device="videotoolbox"` also works. Use
+`VideoDevice(name, selector)` for a backend-specific FFmpeg device string.
+Seeks reuse the selected context. Building a timestamp index uses an
+independent CPU scan. Release device frames promptly because a decoder
+may have a limited number of surfaces. Use devices and sessions serially.
+
+`frame.device` reports the storage backend, `frame.format` the FFmpeg
+storage format, and `frame.signal.format` the underlying software pixel
+layout. Inspecting signal metadata requires no download. The host can
+read the result of `download()` immediately. On CPU this returns the
+existing Python frame. For explicit uploads, use a supported source
+layout such as YUV420P with Vulkan or VideoToolbox.
+
+```python
+with ff.VideoReader("source.mp4") as source, ff.VideoDevice("vulkan") as device:
+    original = source[0]
+    resident = original.upload(device)
+    restored = resident.download()
+    assert restored.timestamp == original.timestamp
+```
+
+Uploads preserve the source layout. Unsupported layouts raise an error.
+Download before packing pixels, writing through the CPU writer, accessing
+NumPy or exporting DLPack. Direct device DLPack and external GPU stream
+synchronization are unavailable. The CPU export requires a private copy.
+The equivalent C++ calls are `ffir::VideoDevice`, `VideoReader(path, device)`,
+`frame.upload(device)` and `frame.download()`. The C API returns a null
+plane for device frames.
+
+Run `FFIR_TEST_DEVICE=vulkan python -m pytest -q tests/test_devices.py`
+with a Vulkan driver to test storage and lifetime. Set `FFIR_TEST_DECODER`
+to a backend with H.264 decode support for the seek test. Linux CI uses
+Mesa software Vulkan for transfers. macOS runs the VideoToolbox tests.
+
 ## Seeking and timing
 
 `read()` returns a frame or None at EOF. `reader[n]` positions and consumes
