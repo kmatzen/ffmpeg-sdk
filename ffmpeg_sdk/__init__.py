@@ -12,6 +12,7 @@ Quick start:
 from __future__ import annotations
 
 from ffmpeg_sdk import color
+from ffmpeg_sdk.application import ApplicationResult, MediaSample
 from ffmpeg_sdk.color import ColorSpec, HDR10Metadata, Signal
 from ffmpeg_sdk.decompile import decompile_ir, to_dsl
 from ffmpeg_sdk.dsl import (
@@ -50,6 +51,8 @@ from_json = Pipeline.from_json
 decompile = to_dsl
 
 __all__ = [
+    "ApplicationResult",
+    "MediaSample",
     "color",
     "ColorSpec",
     "HDR10Metadata",

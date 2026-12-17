@@ -412,6 +412,15 @@ def decompile_ir(ir: dict[str, Any]) -> str:
         lines.append(f"# {ir['title']}")
         lines.append("")
 
+    if "application" in ir:
+        Pipeline.from_ir(ir).check()
+        for node in ir["application"]:
+            name, kind = node["name"], node["kind"]
+            prefix = "" if kind == "sink" else f"port_{name} = "
+            parent = "" if kind == "source" else f"port_{node['from']} |> "
+            lines.append(f'{prefix}{parent}external_{kind}("{name}")')
+        return "\n".join(lines) + "\n"
+
     inputs = ir.get("inputs", [])
     inp_vars: dict[str, str] = {}
     used_names: set[str] = set()

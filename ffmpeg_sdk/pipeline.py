@@ -11,9 +11,11 @@ import subprocess
 import tempfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 from ffmpeg_sdk._engine import bind_engine_paths, ensure_ffir, ensure_probe, ensure_surface
+from ffmpeg_sdk.application import ApplicationResult, Bindings, execute
 from ffmpeg_sdk.probe import MediaInfo, check_inputs
 
 
@@ -123,6 +125,7 @@ class Pipeline:
 
     def to_argv(self, *, include_ffmpeg: bool = False) -> list[str]:
         """Compile this pipeline to an ffmpeg argv list."""
+        self._require_media_pipeline()
         ensure_surface()
         bind_engine_paths()
         import ir_roundtrip as rt  # type: ignore[import-not-found]
@@ -160,6 +163,7 @@ class Pipeline:
     ) -> list[list[str]]:
         """Return the ordered list of ffmpeg argv invocations this pipeline requires
         (for example, pass 1 followed by pass 2 for two-pass encoding)."""
+        self._require_media_pipeline()
         ensure_surface()
         bind_engine_paths()
         import run as runner  # type: ignore[import-not-found]
@@ -182,9 +186,19 @@ class Pipeline:
         (with `probe_inputs=True`) missing files, silent MP4s, out-of-range track selectors,
         and seeks past EOF before encoding starts.
         """
+        import validate_ir  # type: ignore[import-not-found]
+
+        if "application" in self._ir:
+            errors = validate_ir.errors(validate_ir.validator(), self._ir)
+            if not errors:
+                errors = validate_ir.cross_ref_checks(self._ir)
+            report = CheckReport(ok=not errors, schema_errors=errors)
+            if errors and raise_on_error:
+                raise ValidationError(report)
+            return report
+
         ensure_surface()
         bind_engine_paths()
-        import validate_ir  # type: ignore[import-not-found]
         import validate_surface  # type: ignore[import-not-found]
 
         validator = validate_ir.validator()
@@ -258,6 +272,7 @@ class Pipeline:
         `backend="cli"` (default) compiles IR to `ffmpeg` argv.
         `backend="libav"` runs the IR directly via the isolated C `ffir` libav* worker subprocess.
         """
+        self._require_media_pipeline()
         if backend not in ("cli", "libav"):
             raise ValueError(f"Unknown backend {backend!r}; expected 'cli' or 'libav'.")
         if check:
@@ -345,6 +360,17 @@ class Pipeline:
             raise RunError(receipt)
         return receipt
 
+    def _require_media_pipeline(self) -> None:
+        if "application" in self._ir:
+            raise ValueError("Application nodes require Pipeline.run_application(bindings)")
+
+    def run_application(self, bindings: Bindings, *, cancel: Event | None = None) -> ApplicationResult:
+        """Bind callbacks for this run only. Cancellation takes effect between samples."""
+        if "application" not in self._ir:
+            raise ValueError("Expected an application pipeline")
+        self.check()
+        return execute(self._ir["application"], bindings, cancel)
+
     def process_frames(self, writer, transform=None, *, max_frames: int = 0) -> int:
         """Send one graph's RGB24 output through a synchronous array transform.
 
@@ -375,6 +401,7 @@ class Pipeline:
         No output file is muxed and the `ffmpeg` CLI binary is not invoked. Callers with NumPy
         can reshape directly via `np.frombuffer(rgb, dtype=np.uint8).reshape(h, w, 3)`.
         """
+        self._require_media_pipeline()
         ffir_bin = ensure_ffir()
         ir_exec = copy.deepcopy(self._ir)
         for inp in ir_exec.get("inputs", []):

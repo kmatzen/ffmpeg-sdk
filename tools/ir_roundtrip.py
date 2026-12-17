@@ -1217,6 +1217,8 @@ def emit_written(written: list[dict]) -> list[str]:
 
 
 def emit(ir: dict) -> list[str]:
+    if "application" in ir:
+        raise ValueError("Application nodes require Pipeline.run_application(bindings)")
     out: list[str] = []
     raw_argv = ir.get("raw_argv") or {}
     out += list(raw_argv.get("pre") or [])
