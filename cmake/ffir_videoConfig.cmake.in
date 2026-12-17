@@ -1,0 +1,6 @@
+@PACKAGE_INIT@
+include(CMakeFindDependencyMacro)
+find_dependency(PkgConfig)
+pkg_check_modules(FFIR_AV REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswscale)
+include("${CMAKE_CURRENT_LIST_DIR}/ffir_videoTargets.cmake")
+check_required_components(ffir_video)

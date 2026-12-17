@@ -69,6 +69,7 @@ jobs:
           cmake -S . -B build/native -DFFIR_BUILD_TESTS=ON
           cmake --build build/native
           ctest --test-dir build/native --output-on-failure
+          bash tests/check_cpp.sh
       - name: Fetch pinned Framewright color fixtures
         uses: actions/checkout@v6
         with:
@@ -115,14 +116,30 @@ jobs:
           ref: 3a0867c2bfda4a4d4309ca1a8cbdc6175e67f587 # n7.1.5
           path: build/ffmpeg-src
           persist-credentials: false
-      - name: Test in-memory FFV1 sessions under Node
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build the WebAssembly package and corresponding source archive
         run: |
           build/emsdk/emsdk install 4.0.10
           build/emsdk/emsdk activate 4.0.10
           source build/emsdk/emsdk_env.sh
           export PATH="$GITHUB_WORKSPACE/build/emsdk/upstream/bin:$PATH"
-          FFMPEG_SRC="$GITHUB_WORKSPACE/build/ffmpeg-src" bash wasm/build.sh
-          node wasm/test.mjs
+          export FFMPEG_SRC="$GITHUB_WORKSPACE/build/ffmpeg-src"
+          bash wasm/build.sh
+          bash wasm/package.sh
+          bash wasm/test-rebuild.sh build/wasm/dist/*.tar.gz
+      - name: Test the installed package in Node, TypeScript, Chrome and a module worker
+        run: |
+          npm install --prefix "$RUNNER_TEMP/types" --ignore-scripts --no-audit --no-fund typescript@5.9.3
+          export PATH="$RUNNER_TEMP/types/node_modules/.bin:$PATH"
+          tsc --version
+          bash wasm/test-package.sh build/wasm/dist/*.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm-distributions
+          path: build/wasm/dist/
+          if-no-files-found: error
 
   test:
     needs: package
@@ -174,12 +191,16 @@ jobs:
         with:
           name: distributions
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: wasm-distributions
+          path: dist
       - name: Publish tested distributions
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         working-directory: dist
         run: |
-          sha256sum --check SHA256SUMS
+          sha256sum --check SHA256SUMS WASM-SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
-            ./*.whl ./*.tar.gz SHA256SUMS
+            ./*.whl ./*.tar.gz ./*.tgz SHA256SUMS WASM-SHA256SUMS

@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Pack the same ES module for Node, browsers and module workers.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+src=$(cd "${FFMPEG_SRC:?Set FFMPEG_SRC to the FFmpeg source used for the build}" && pwd)
+emscripten=$(dirname "$(command -v emcc)")
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/pyproject.toml")
+out="$root/build/wasm"
+pkg="$out/package"
+dist="$out/dist"
+mkdir -p "$pkg" "$dist"
+if ! grep -Fxq "SRC_PATH=$src" "$out/ffmpeg/ffbuild/config.mak"; then
+    echo "Package with the same FFMPEG_SRC used by wasm/build.sh" >&2
+    exit 1
+fi
+for flag in GPL NONFREE VERSION3; do
+    grep -qx "#define CONFIG_$flag 0" "$out/ffmpeg/config.h"
+done
+cp "$out"/video.{mjs,wasm} "$root"/wasm/{video.d.mts,README.md} "$pkg/"
+cp "$src/COPYING.LGPLv2.1" "$pkg/"
+cp "$emscripten/LICENSE" "$pkg/EMSCRIPTEN-LICENSE"
+cat >"$pkg/package.json" <<JSON
+{
+  "name": "@kmatzen/ffmpeg-sdk",
+  "version": "$version",
+  "type": "module",
+  "private": true,
+  "description": "In-memory FFmpeg video sessions for Node and browsers",
+  "repository": "github:kmatzen/ffmpeg-sdk",
+  "types": "./video.d.mts",
+  "exports": {
+    ".": { "types": "./video.d.mts", "default": "./video.mjs" },
+    "./video.wasm": "./video.wasm"
+  },
+  "files": ["video.mjs", "video.wasm", "video.d.mts", "COPYING.LGPLv2.1", "EMSCRIPTEN-LICENSE"]
+}
+JSON
+(cd "$pkg" && npm pack --ignore-scripts --pack-destination "$dist")
+# Provide the matching sources, including all glue and build scripts for relinking.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work"/{ffmpeg,c,wasm}
+if [[ -e "$src/.git" ]]; then
+    git -C "$src" diff --quiet HEAD -- || {
+        echo "Use a clean FFmpeg checkout for packaging" >&2
+        exit 1
+    }
+    git -C "$src" archive HEAD | tar -xf - -C "$work/ffmpeg"
+else
+    cp -R "$src"/. "$work/ffmpeg/"
+fi
+cp "$root"/c/{ffir_video.c,ffir_video.h,ffir_video.hpp,ffir_scale.h} "$work/c/"
+cp "$root"/wasm/{build.sh,bindings.cpp,README.md} "$work/wasm/"
+tar -czf "$dist/ffmpeg-sdk-wasm-source-$version.tar.gz" -C "$work" c wasm ffmpeg
+(
+    cd "$dist"
+    checksum=(sha256sum)
+    if ! command -v sha256sum >/dev/null; then checksum=(shasum -a 256); fi
+    "${checksum[@]}" "kmatzen-ffmpeg-sdk-$version.tgz" "ffmpeg-sdk-wasm-source-$version.tar.gz" > WASM-SHA256SUMS
+)
