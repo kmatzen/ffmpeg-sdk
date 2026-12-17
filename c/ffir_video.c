@@ -5,6 +5,7 @@
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/hwcontext.h>
+#include <libavutil/imgutils.h>
 #include <libavutil/mastering_display_metadata.h>
 #include <libavutil/pixdesc.h>
 #include <libswscale/swscale.h>
@@ -66,6 +67,32 @@ const char *ffir_frame_device(const ffir_frame *f) {
         return NULL;
     const AVHWFramesContext *ctx = frames_context(f->av);
     return ctx ? av_hwdevice_get_type_name(ctx->device_ctx->type) : "cpu";
+}
+
+int ffir_frame_cuda_plane(const ffir_frame *f, int plane, ffir_cuda_plane *out) {
+    if (!out)
+        return AVERROR(EINVAL);
+    *out = (ffir_cuda_plane){0};
+    if (!f || plane < 0 || plane >= 4)
+        return AVERROR(EINVAL);
+    const AVFrame *v = f->av;
+    const AVHWFramesContext *ctx = frames_context(v);
+    if (!ctx || ctx->device_ctx->type != AV_HWDEVICE_TYPE_CUDA || v->format != AV_PIX_FMT_CUDA)
+        return AVERROR(ENOSYS);
+    int row = av_image_get_linesize(ctx->sw_format, v->width, plane);
+    if (!v->data[plane] || row <= 0 || v->linesize[plane] < row)
+        return AVERROR(EINVAL);
+    ptrdiff_t pitches[4] = {0};
+    size_t sizes[4];
+    pitches[plane] = v->linesize[plane];
+    int rc = av_image_fill_plane_sizes(sizes, ctx->sw_format, v->height, pitches);
+    if (rc < 0)
+        return rc;
+    size_t rows = sizes[plane] / pitches[plane];
+    if (!rows || rows > (size_t)v->height)
+        return AVERROR(EINVAL);
+    *out = (ffir_cuda_plane){(uintptr_t)v->data[plane], v->linesize[plane], row, (int)rows};
+    return 0;
 }
 
 /* A pool belongs to the upload device. Each frame keeps its own reference

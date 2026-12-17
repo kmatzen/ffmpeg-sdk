@@ -15,6 +15,15 @@ from pathlib import Path
 from ._engine import C_DIR, _state_root
 
 
+class CudaPlane(ct.Structure):
+    _fields_ = [
+        ("address", ct.c_size_t),
+        ("pitch", ct.c_int),
+        ("row_bytes", ct.c_int),
+        ("rows", ct.c_int),
+    ]
+
+
 class Info(ct.Structure):
     _fields_ = [
         (name, ct.c_int)
@@ -133,6 +142,7 @@ def library():
     bind("device_open", number, out, string, string)
     bind("device_close", None, ptr)
     bind("frame_device", string, ptr)
+    bind("frame_cuda_plane", number, ptr, number, ct.POINTER(CudaPlane))
     bind("frame_upload", number, ptr, ptr, out)
     bind("frame_download", number, ptr, out)
     bind("reader_open_device", number, out, string, info, ptr)
