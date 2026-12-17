@@ -175,9 +175,8 @@ own context managers.
 
 Use `ffmpeg-sdk check` or `graph` to inspect these jobs. Only binding names and
 edges are serialized. Application jobs run in Python through `run_application`.
-The CLI and native worker cannot execute these callbacks. To feed filtered
-video, wrap a separate pipeline's `iter_frames()` output in `MediaSample`
-objects with unknown timestamps.
+Use `run_filtered()` below to connect a native media pipeline to an
+application tree while Python hosts the callbacks.
 
 ## Color and HDR
 
@@ -250,6 +249,50 @@ library. Link the ffir_video target using add_subdirectory. See
 [c/ffir_video.h](../c/ffir_video.h) for C ownership and error conventions.
 Downstream integrations wrap planes using the returned row stride and keep
 a frame reference alive until all views have been released.
+
+## Editing video before native encoding
+
+Use `run_filtered()` when the native worker should filter, encode and mux
+the streams. The worker supplies the source of the application tree and
+takes the place of one named sink. Bind the remaining nodes in Python.
+
+```python
+import ffmpeg_sdk as ff
+
+media = ff.transcode("input.mkv", "edited.mp4", scale=(1280, 720))
+app = ff.from_file("examples/application.ff")
+invert = bytes(reversed(range(256)))
+result = media.run_filtered(
+    app,
+    {
+        "grade": lambda sample: sample.data.translate(invert),
+        "monitor": lambda sample: print(sample.timestamp, sample.width, sample.height),
+    },
+    sink="encode",
+)
+```
+
+The example expects an audio track. For silent inputs pass `audio_codec=None`
+to `transcode`. Each post-filter sample contains packed RGB24 bytes, dimensions
+and a presentation timestamp in fractional seconds (or `None`). Return the
+same bytes object to encode the original native frame without RGB conversion
+back to the encoder format. A replacement must be exactly `width * height * 3`
+bytes. Editing reduces precision to eight bits per channel. Use the session
+API for high-precision HDR edits.
+
+The worker waits for each response before continuing. Audio stays in the
+native pipeline and follows its copy or encoding settings. The result counts
+samples delivered to Python, so `result.audio` is zero. The encoder keeps
+the graph's video timestamps. Encoder delay and container time bases can
+affect reported packet times.
+
+This path supports one local MP4, MOV, MKV or WebM file with one single-pass
+encoded video stream on POSIX. Output is staged beside the destination and
+published after encoder drain and successful muxing. The default fails if the
+destination exists. Use `overwrite=True` to replace it. Pass a threading
+event as `cancel=` to discard the staged file and terminate the worker,
+including during blocked input. An executing Python callback must return
+before the runner can react. Side effects of other sinks are not rolled back.
 
 ## Application processing after a graph
 
