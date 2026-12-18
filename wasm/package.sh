@@ -25,7 +25,7 @@ cat >"$pkg/package.json" <<JSON
   "version": "$version",
   "type": "module",
   "private": true,
-  "description": "In-memory FFmpeg video sessions for Node and browsers",
+  "description": "Reelwright video sessions for Node and browsers powered by FFmpeg",
   "repository": "github:kmatzen/ffmpeg-sdk",
   "types": "./video.d.mts",
   "exports": {

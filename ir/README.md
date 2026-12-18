@@ -1,6 +1,6 @@
 # The Pipeline IR
 
-[`ir.schema.json`](ir.schema.json) defines the pipeline intermediate representation (JSON Schema draft 2020-12). Every pipeline in `ffmpeg-sdk` — whether parsed from an existing `ffmpeg` command line, authored directly as JSON, or emitted by a future high-level helper — takes this shape.
+[`ir.schema.json`](ir.schema.json) defines the pipeline intermediate representation (JSON Schema draft 2020-12). Every pipeline in Reelwright — whether parsed from an existing `ffmpeg` command line, authored directly as JSON, or emitted by a future high-level helper — takes this shape.
 
 The 1.1.0 application form has an ordered `application` array and no file inputs or outputs.
 The first entry is a named `source`. Each subsequent `transform` or `sink` references an earlier

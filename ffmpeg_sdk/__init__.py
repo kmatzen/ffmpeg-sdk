@@ -1,4 +1,4 @@
-"""ffmpeg-sdk: typed, validated Python front end for ffmpeg.
+"""Reelwright provides a typed Python interface to FFmpeg.
 
 Quick start:
     import ffmpeg_sdk

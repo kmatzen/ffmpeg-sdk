@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-import ffmpeg_sdk as ff
+import reelwright as ff
 
 # Sky, horizon, sun/moon, and three layers of terrain, from dawn to night.
 SCENES = [
