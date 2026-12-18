@@ -78,6 +78,28 @@ def proxy(src, out):
     return {"bytes": dest.stat().st_size}
 
 
+def gif(src, out):
+    """Build a global palette, then apply it to a looping GIF in a second pass."""
+    palette = out / "palette.png"
+    dest = out / "preview.gif"
+
+    def prepare(graph):
+        # Both passes must see the same frames at the same resolution.
+        return graph.input(src).video.fps(10).scale(320, -2, flags="lanczos")
+
+    first = ff.Graph()
+    colors = prepare(first).filter("palettegen", stats_mode="full")
+    first.output(palette, video=colors, video_codec="png", video_frames=1)
+    first.to_pipeline().run(probe_inputs=True, overwrite=False, raise_on_error=True)
+
+    second = ff.Graph()
+    frames = prepare(second)
+    indexed = second.apply("paletteuse", [frames, second.input(palette).video], dither="sierra2_4a")
+    second.output(dest, video=indexed, video_codec="gif", options={"loop": 0})
+    second.to_pipeline().run(probe_inputs=True, overwrite=False, raise_on_error=True)
+    return {"bytes": dest.stat().st_size}
+
+
 def speech(src, out):
     """Prepare the first audio track for transcription as mono 16 kHz PCM."""
     if not has_audio(src):
@@ -220,7 +242,9 @@ def lossless(src, out):
     return {"frames": writer.position, "rgb_sha256": after.hexdigest()}
 
 
-CASES = {fn.__name__: fn for fn in (audit, proxy, speech, storyboard, cuts, mask, lossless, cuda)}
+CASES = {
+    fn.__name__: fn for fn in (audit, proxy, gif, speech, storyboard, cuts, mask, lossless, cuda)
+}
 
 
 def main(argv=None):

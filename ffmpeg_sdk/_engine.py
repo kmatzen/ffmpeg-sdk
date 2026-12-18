@@ -126,7 +126,7 @@ def ensure_ffir() -> Path:
 def ensure_probe() -> Path:
     """Return path to `av_probe`, compiling it on first use if needed."""
     probe = probe_path()
-    if probe.exists():
+    if probe.exists() and probe.stat().st_mtime_ns >= (TOOLS_DIR / "av_probe.c").stat().st_mtime_ns:
         return probe
     build_dir = _state_root()
     build_dir.mkdir(parents=True, exist_ok=True)

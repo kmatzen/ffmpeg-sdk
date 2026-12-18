@@ -27,7 +27,16 @@ def test_demo(tmp_path):
     out = tmp_path / "review files"
     use_cases.main(["--output", str(out)])
     report = json.loads((out / "report.json").read_text())
-    assert set(report) == {"audit", "proxy", "speech", "storyboard", "cuts", "mask", "lossless"}
+    assert set(report) == {
+        "audit",
+        "proxy",
+        "gif",
+        "speech",
+        "storyboard",
+        "cuts",
+        "mask",
+        "lossless",
+    }
     assert report["audit"]["streams"] == ["h264", "pcm_s16le"]
     audit = json.loads((out / "audit.json").read_text())
     assert audit["first_frame"]["bit_depth"] == 8
@@ -35,6 +44,18 @@ def test_demo(tmp_path):
     with ff.VideoReader(out / "proxy.mp4") as reader:
         assert (reader.width, reader.height) == (160, 90)
         assert len(reader.build_index()) == 72
+    with ff.VideoReader(out / "palette.png") as palette:
+        assert (palette.width, palette.height) == (16, 16)
+    gif = out / "preview.gif"
+    assert streams(gif) == ["video"]
+    # The Netscape extension uses a zero repeat count for infinite looping.
+    assert b"NETSCAPE2.0\x03\x01\x00\x00\x00" in gif.read_bytes()
+    with ff.VideoReader(gif) as animation:
+        assert (animation.width, animation.height) == (320, 180)
+        assert animation.fps == 10
+        frames = list(animation)
+        assert len(frames) == 30
+        assert frames[0].to_bytes() != frames[-1].to_bytes()
     with wave.open(str(out / "speech.wav")) as track:
         assert track.getnchannels() == 1 and track.getframerate() == 16000
         assert track.getsampwidth() == 2 and track.getnframes() == 48000
