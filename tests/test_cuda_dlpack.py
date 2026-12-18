@@ -4,6 +4,7 @@ import ctypes as ct
 import gc
 import os
 import subprocess
+import tempfile
 from contextlib import nullcontext
 from types import SimpleNamespace
 
@@ -16,12 +17,50 @@ from ffmpeg_sdk._video import CudaPlane, library
 np = pytest.importorskip("numpy")
 
 
+def host_kernel(source, name):
+    """Run the actual pixel code as C++ with CPU-provided CUDA coordinates."""
+    shim = """
+    #include <math.h>
+    #define __device__
+    #define __global__
+    struct Dim {unsigned x, y;};
+    static Dim blockIdx, blockDim, threadIdx;
+    extern "C" void position(unsigned x, unsigned y) { threadIdx = {x, y}; }
+    """
+    with tempfile.TemporaryDirectory() as directory:
+        path = os.path.join(directory, "rgb.so")
+        subprocess.run(
+            ["c++", "-std=c++11", "-shared", "-fPIC", "-x", "c++", "-", "-o", path],
+            input=shim + source,
+            text=True,
+            check=True,
+        )
+        lib = ct.CDLL(path)
+    fn = getattr(lib, name)
+    fn.argtypes = [ct.c_void_p] * 4 + [ct.c_int64] * 7 + [ct.c_float] * 7
+    fn.restype = lib.position.restype = None
+
+    def launch(grid, block, args):
+        pointers = [a.ctypes.data for a in args[:4]]
+        for row in range(grid[1] * block[1]):
+            for col in range(grid[0] * block[0]):
+                lib.position(col, row)
+                fn(*pointers, *args[4:])
+
+    return launch
+
+
+host = SimpleNamespace(
+    RawKernel=host_kernel, empty=np.empty, int64=np.int64, float32=np.float32, uint8=np.uint8
+)
+
+
 @pytest.mark.parametrize("fmt,shift", [("nv12", 0), ("p010le", 8), ("p016le", 8)])
 def test_limited_range_and_odd_dimensions(fmt, shift):
     dtype = np.uint16 if shift else np.uint8
     y = np.array([[16, 235, 63]] * 3, dtype=dtype) << shift
     uv = np.array([[[128, 128], [102, 240]]] * 2, dtype=dtype) << shift
-    rgb = _cuda._rgb(np, [y, uv], "bt709", "limited", fmt)
+    rgb = _cuda._rgb(host, [y, uv], "bt709", "limited", fmt)
     assert rgb.shape == (3, 3, 3) and rgb.dtype == np.uint8
     np.testing.assert_allclose(rgb[0], [[0, 0, 0], [255, 255, 255], [255, 0, 0]], atol=1)
 
@@ -35,7 +74,8 @@ def test_full_range(fmt, white, mid):
     half = (511 << 6) if fmt == "p010le" else white // 2
     y = np.array([[0, half, white]], dtype=dtype)
     c = np.full_like(y, mid)
-    rgb = _cuda._rgb(np, [y, c, c], "bt2020nc", "full", fmt)
+    planes = [y, np.full((1, 2, 2), mid, dtype=dtype)] if fmt == "p010le" else [y, c, c]
+    rgb = _cuda._rgb(host, planes, "bt2020nc", "full", fmt)
     np.testing.assert_array_equal(rgb[0, :, 0], [0, 127, 255])
 
 
@@ -147,16 +187,18 @@ def simulate(monkeypatch, fmt="nv12", samples=None):
 
     cp = SimpleNamespace(
         cuda=SimpleNamespace(Device=activate, get_current_stream=lambda: driver),
-        empty=lambda n, dtype: np.empty(n, dtype=dtype).view(Allocation),
+        empty=lambda n, dtype: np.empty(n, dtype=dtype).view(
+            Output if isinstance(n, tuple) else Allocation
+        ),
         ndarray=lambda shape, dtype, memptr, strides: np.ndarray(
             shape, dtype, buffer=memptr.owner, strides=strides
         ),
         uint8=np.uint8,
         uint16=np.uint16,
         float32=np.float32,
-        stack=lambda *args, **kw: np.stack(*args, **kw).view(Output),
+        RawKernel=host_kernel,
+        int64=np.int64,
         ascontiguousarray=np.ascontiguousarray,
-        rint=np.rint,
     )
     monkeypatch.setattr(_cuda, "_cupy", lambda: cp)
     monkeypatch.setattr(_cuda, "_driver", lambda: driver)
@@ -449,3 +491,55 @@ def test_main10_native_dlpack(tmp_path):
     for actual, expected in zip(copies, (expected_y, expected_uv)):
         assert actual.dtype == cp.uint16
         np.testing.assert_array_equal(actual.get(), expected)
+
+
+@pytest.mark.parametrize("fmt", list(_cuda._LAYOUTS))
+@pytest.mark.parametrize("levels", ["full", "limited"])
+def test_pitched_rgb_kernel(fmt, levels):
+    # Cross block boundaries in both axes and keep row padding in every view.
+    rng = np.random.default_rng(42)
+    count, unit, interleaved, factor = _cuda._LAYOUTS[fmt]
+    dtype = np.uint8 if unit == 1 else np.uint16
+    planes = []
+    gpu_planes = []
+    if os.getenv("FFIR_TEST_DECODER") == "cuda":
+        import cupy as cp
+    else:
+        cp = None
+    for i in range(count):
+        h, w = (9, 35) if not i or factor == 1 else (5, 18)
+        shape = (h, w + i + 3, 2) if i and interleaved else (h, w + i + 3)
+        data = rng.integers(0, 1 << (8 * unit), size=shape, dtype=dtype)
+        if fmt == "p010le":
+            data &= 0xFFC0
+        planes.append(data[:, :w])
+        if cp is not None:
+            gpu_planes.append(cp.asarray(data)[:, :w])
+    for matrix, (kr, kb) in _cuda._WEIGHTS.items():
+        y = planes[0]
+        u, v = (planes[1][:, :, 0], planes[1][:, :, 1]) if interleaved else planes[1:]
+        scale = 256 if unit == 2 else 1
+        peak = 65472 if fmt == "p010le" else np.iinfo(dtype).max
+        offset, span, chroma = (
+            (16 * scale, 219 * scale, 224 * scale) if levels == "limited" else (0, peak, peak)
+        )
+        rows, cols = np.indices(y.shape)
+        cb, cr = [
+            (p[rows // factor, cols // factor].astype(float) - 128 * scale) / chroma for p in (u, v)
+        ]
+        luma = (y.astype(float) - offset) / span
+        kg = 1 - kr - kb
+        expected = np.stack(
+            [
+                luma + 2 * (1 - kr) * cr,
+                luma - 2 * (kb * (1 - kb) * cb + kr * (1 - kr) * cr) / kg,
+                luma + 2 * (1 - kb) * cb,
+            ],
+            axis=-1,
+        )
+        rgb = _cuda._rgb(host, planes, matrix, levels, fmt)
+        expected = np.rint(expected.clip(0, 1) * 255)
+        np.testing.assert_allclose(rgb, expected, atol=1)
+        if cp is not None:
+            gpu = _cuda._rgb(cp, gpu_planes, matrix, levels, fmt)
+            np.testing.assert_allclose(gpu.get(), expected, atol=1)
