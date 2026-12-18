@@ -51,7 +51,41 @@ class Driver:
     def __init__(self, source):
         self.source = source
         self.events = []
-        self.status = 0
+        self.pending = []
+        self.fail = None
+        self.ptr = 9876
+
+    def is_capturing(self):
+        return self.fail == "capture"
+
+    def record(self, name):
+        self.events.append(name)
+        return int(name == self.fail)
+
+    def cuCtxPushCurrent_v2(self, ctx):
+        assert ctx == 42
+        return self.record("push")
+
+    def cuCtxPopCurrent_v2(self, ctx):
+        ctx._obj.value = 42
+        return self.record("pop")
+
+    def cuEventCreate(self, event, flags):
+        assert flags == 2
+        event._obj.value = 123
+        return self.record("create")
+
+    def cuEventRecord(self, event, stream):
+        assert (event.value, stream) == (123, 1)
+        return self.record("record")
+
+    def cuStreamWaitEvent(self, stream, event, flags):
+        assert (stream, event.value, flags) == (self.ptr, 123, 0)
+        return self.record("wait")
+
+    def cuEventDestroy_v2(self, event):
+        assert event.value == 123
+        return self.record("destroy")
 
     def cuPointerGetAttribute(self, output, key, address):
         if key == 9:
@@ -60,15 +94,23 @@ class Driver:
             output._obj.value = 42 if address in self.source else 99
         return 0
 
-    def cuMemcpyPeer(self, dst, dst_ctx, src, src_ctx, extent):
+    def cuMemcpyPeerAsync(self, dst, dst_ctx, src, src_ctx, extent, stream):
+        assert stream == self.ptr
         assert (dst_ctx, src_ctx) == (99, 42)
         assert extent == self.source[src].nbytes - 4
-        self.events.append("copy")
-        ct.memmove(dst, src, extent)
-        return self.status
+        if self.record(f"copy{len(self.pending)}"):
+            return 1
+        self.pending.append((dst, src, extent))
+        return 0
 
-    def deviceSynchronize(self):
+    def synchronize(self):
+        for args in self.pending:
+            ct.memmove(*args)
+        self.pending.clear()
         self.events.append("fence")
+
+
+READY = ["push", "create", "record", "pop", "wait", "destroy"]
 
 
 @pytest.fixture
@@ -89,7 +131,7 @@ def simulated(monkeypatch):
         return nullcontext()
 
     cp = SimpleNamespace(
-        cuda=SimpleNamespace(Device=activate, runtime=driver),
+        cuda=SimpleNamespace(Device=activate, get_current_stream=lambda: driver),
         empty=lambda n, dtype: np.empty(n, dtype=dtype).view(Allocation),
         ndarray=lambda shape, dtype, memptr, strides: np.ndarray(
             shape, dtype, buffer=memptr.owner, strides=strides
@@ -116,8 +158,10 @@ def test_pitch_stream_and_independent_storage(simulated):
     frame, driver, _ = simulated
     assert frame.__dlpack_device__() == (2, 2)
     capsule = frame.__dlpack__(stream=12345, max_version=(1, 0), dl_device=(2, 2), copy=True)
-    assert driver.events == ["copy", "fence", "copy", "fence", ("export", 12345)]
+    assert driver.events == READY + ["copy0", "copy1", "fence", ("export", 12345)]
+    driver.events.clear()
     assert frame.cuda_plane(1).shape == (1, 2, 2)
+    assert driver.events == READY + ["copy0", "fence"]
     luma = frame.cuda_plane(0)
     assert luma.flags.c_contiguous
     luma[:] = 9
@@ -146,10 +190,28 @@ def test_reject_unsafe_requests(simulated):
         frame.cuda_plane(0)
     assert not driver.events
     planes[0].pitch = 8
-    driver.status = 1
-    with pytest.raises(BufferError, match="cuMemcpyPeer"):
+    planes[1].pitch = 3
+    with pytest.raises(BufferError, match="geometry"):
         frame.__dlpack__()
-    assert driver.events == ["copy"]
+    assert not driver.events
+
+
+@pytest.mark.parametrize(
+    "failure,operation,events",
+    [
+        ("capture", "graph capture", []),
+        ("record", "cuEventRecord", ["push", "create", "record", "pop", "destroy"]),
+        ("wait", "cuStreamWaitEvent", READY),
+        ("copy1", "cuMemcpyPeerAsync", READY + ["copy0", "copy1", "fence"]),
+    ],
+)
+def test_cleanup_on_failure(simulated, failure, operation, events):
+    frame, driver, _ = simulated
+    driver.fail = failure
+    with pytest.raises(BufferError, match=operation):
+        frame.__dlpack__()
+    assert driver.events == events
+    assert not driver.pending
 
 
 def test_native_guard_on_cpu(tmp_path):
@@ -232,3 +294,35 @@ def test_nvdec_hardware(tmp_path):
     np.testing.assert_array_equal(pixels[0, 0].get(), [0, 0, 0])
     np.testing.assert_allclose(sample.get(), [255, 0, 0], atol=4)
     np.testing.assert_allclose(independent[0, 0].get(), [255, 0, 0], atol=4)
+
+    from benchmarks.cuda_dlpack import benchmark
+
+    report = benchmark(path, ordinal, frames=4, warmup=2)
+    assert report["frames"] == 4
+    for name in ("dlpack", "cpu_round_trip"):
+        assert 0 < report[name]["median_ms"] <= report[name]["p95_ms"]
+
+
+def test_benchmark_order_and_timing(simulated, monkeypatch):
+    from benchmarks import cuda_dlpack
+
+    frame, driver, _ = simulated
+    cp = _cuda._cupy()
+
+    def convert(source):
+        driver.events.append("gpu" if source is frame else "cpu")
+        return SimpleNamespace(shape=(2, 4, 3), dtype=np.uint8, device=SimpleNamespace(id=2))
+
+    cp.asarray = cp.from_dlpack = convert
+    monkeypatch.setattr(ff.Frame, "download", lambda self: SimpleNamespace(numpy=lambda fmt: fmt))
+    clock = iter([0, 9, 10, 19, 20, 21, 21, 23, 23, 27, 27, 30])
+    monkeypatch.setattr(cuda_dlpack, "perf_counter", lambda: next(clock))
+    reader = SimpleNamespace(read=lambda: frame)
+    report = cuda_dlpack.measure(cp, reader, 2, frames=2, warmup=1)
+    assert report["dlpack"] == {"median_ms": 3000, "p95_ms": 4000}
+    assert report["cpu_round_trip"] == {"median_ms": 2000, "p95_ms": 3000}
+    assert driver.events == [
+        event
+        for path in ("gpu", "cpu", "cpu", "gpu", "gpu", "cpu")
+        for event in ("fence", path, "fence")
+    ]

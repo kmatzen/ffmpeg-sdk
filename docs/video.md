@@ -131,10 +131,15 @@ print(rgb.shape, luma.dtype)
 A CUDA consumer such as `torch.from_dlpack(frame)` receives an independent,
 writable RGB24 allocation on the decoding GPU. The bridge copies between
 the FFmpeg and CuPy contexts on that GPU without staging pixels through the
-CPU. It fences each plane transfer before releasing the decoder surface.
+CPU. It records an event on FFmpeg's default stream, waits for it on the
+current CuPy stream and queues all plane copies there. The host waits for
+that stream once per export so the decoder can safely reuse the surface.
+This also waits for earlier work on that stream. Use a separate nonblocking
+CuPy stream to isolate unrelated work.
 CuPy exports the RGB allocation as a legacy DLPack capsule and handles
 the consumer stream handoff. Cross-device requests and `copy=False` raise
-`BufferError`. The transfer fences can serialize other work on the device.
+`BufferError`. CUDA graph capture is unsupported because replay could
+reference a released decoder surface.
 
 Supported layouts are NV12, P010LE, P016LE, YUV420P, YUV444P and YUV444P16LE.
 RGB conversion uses the frame's matrix and range interpretation, nearest
@@ -153,6 +158,20 @@ for the memory and protocol tests.
 ```sh
 FFIR_TEST_DECODER=cuda python -m pytest -q tests/test_cuda_dlpack.py tests/test_devices.py
 ```
+
+To compare export latency, run from the repository with a CUDA-decodable
+clip containing at least 110 frames.
+
+```sh
+python -m benchmarks.cuda_dlpack source.mp4 --device 0 --warmup 10 --frames 100
+```
+
+The JSON report gives median and p95 milliseconds for GPU DLPack and for
+downloading, converting to RGB24 on CPU and uploading to CuPy. Both paths
+use the same frames and alternate which goes first. Timing starts after
+`reader.read()` and includes waiting for the output stream to finish.
+Outstanding decode work can affect the first export. These measurements
+describe single-frame latency, not pipelined throughput.
 
 ## Seeking and timing
 
