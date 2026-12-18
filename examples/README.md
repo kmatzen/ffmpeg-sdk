@@ -32,6 +32,86 @@ entry in `cuts-cpu.json`. It should point to frame 36 at 3/2 seconds.
 | Check an RGB intermediate | `lossless` | `rgb.mkv` stores the decoded RGB24 frames in FFV1. A second decode must match the original RGB SHA-256. The video-only writer uses a constant rate, falling back to 24 fps if unavailable. |
 | Run cut detection on NVIDIA hardware | `cuda` | `cuts-cuda.json` uses the same scoring function with NVDEC and CuPy. Only the per-frame score returns to the host. |
 
+## Choose an interface
+
+The same three-second clip and two-pass GIF make it easy to compare the
+SDK interfaces. Run these commands from the repository root after the
+installation above. Each encoder writes to its own new directory.
+
+| Interface | Start here | What it demonstrates |
+| --- | --- | --- |
+| Python | [`gif()` in use_cases.py](use_cases.py) | Build two `Graph` objects, validate inputs and run both passes. |
+| DSL | [palette.ff](gif/palette.ff) and [encode.ff](gif/encode.ff) | Import a shared [sampling function](gif/prepare.ff), bind paths and combine the source with an external palette. |
+| CLI | [run.sh](gif/run.sh) | Compile each graph to JSON, execute it and retain a machine-readable receipt. |
+| C pipeline API | [gif_passes.c](gif/gif_passes.c) | Parse and validate the two JSON jobs, then encode directly through libav. |
+| C frame API | [extract_frame.c](extract_frame.c) | Seek by frame number, retain pixels across reader close and write RGB rows using the actual stride. |
+
+### Python graph
+
+```sh
+python -m examples.use_cases --case gif --output build/python-gif
+src=build/python-gif/source.mkv
+```
+
+Use the generated clip for the following examples or set `src` to your own
+short video. The [two-pass walkthrough](#encode-a-gif-in-two-passes)
+explains palette generation and dithering.
+
+### DSL from Python
+
+This version keeps the filters in the two `.ff` files. The caller controls
+the paths and execution order. Pass two opens the PNG written by pass one.
+
+```python
+from pathlib import Path
+import ffmpeg_sdk as ff
+
+out = Path("build/dsl-gif").resolve()
+out.mkdir()
+params = {"in": "build/python-gif/source.mkv", "palette": str(out / "palette.png")}
+first = ff.from_file("examples/gif/palette.ff", params=params)
+first.run(probe_inputs=True, overwrite=False, raise_on_error=True)
+params["out"] = str(out / "preview.gif")
+second = ff.from_file("examples/gif/encode.ff", params=params)
+second.run(probe_inputs=True, overwrite=False, raise_on_error=True)
+```
+
+### CLI from a shell
+
+```sh
+examples/gif/run.sh "$src" build/cli-gif
+ffmpeg-sdk check --probe-inputs --json --ir build/cli-gif/encode.json
+ffmpeg-sdk compile --ir build/cli-gif/encode.json
+```
+
+The script runs `ffmpeg-sdk parse` twice, then `ffmpeg-sdk run` for each
+job. Inspect `palette-receipt.json` and `encode-receipt.json` for the
+commands, outputs and exit codes. The plans contain absolute file paths.
+
+### Native C
+
+```sh
+examples/build_c.sh
+examples/gif/run.sh --plan "$src" build/c-gif
+build/gif_passes build/c-gif/palette.json build/c-gif/encode.json
+build/extract_frame build/c-gif/preview.gif 15 > build/frame-15.ppm
+```
+
+The [build script](build_c.sh) compiles both C11 consumers against
+`build/libffir.a` and the local FFmpeg development libraries.
+`--plan` stops after writing JSON. Once you have the plans, the C runner
+needs neither Python nor the FFmpeg executable to encode. Only run plans
+from trusted sources. The frame extractor also works directly on a video
+without any pipeline JSON.
+
+Run `python -m pytest -q tests/test_interfaces.py` to compare all four
+routes on the demo. The test checks the decoded RGB bytes, timestamps,
+duration and loop setting. Container bytes can vary across encoders.
+
+For additional bindings see the [C++ consumer](../tests/cpp/main.cpp),
+[TypeScript consumer](../wasm/consumer.mts) and
+[browser example](../wasm/browser.mjs).
+
 ## Encode a GIF in two passes
 
 ```sh

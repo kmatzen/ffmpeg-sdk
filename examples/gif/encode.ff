@@ -1,0 +1,11 @@
+import "./prepare.ff"
+
+param in : Path = "input.mp4"
+param palette : Path = "palette.png"
+param out : Path = "preview.gif"
+
+src = open($in)
+colors = open($palette)
+frames = src.v |> prepare
+indexed = paletteuse([frames, colors.v], dither: "sierra2_4a")
+indexed -> $out { gif }

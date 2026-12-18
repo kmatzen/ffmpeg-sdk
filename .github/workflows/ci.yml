@@ -97,6 +97,8 @@ jobs:
           cd /tmp
           /tmp/sdk/bin/ffmpeg-sdk check "$GITHUB_WORKSPACE/examples/pip_grid.ff"
           /tmp/sdk/bin/python "$GITHUB_WORKSPACE/tests/check_minimal.py"
+      - name: Compare C, Python, DSL and installed CLI output
+        run: PATH="$PATH:/tmp/sdk/bin" python -m pytest -q tests/test_interfaces.py tests/test_dsl.py
       - name: Compile installed CUDA kernels offline
         working-directory: /tmp
         run: |

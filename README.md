@@ -2,6 +2,8 @@
 
 A typed, validated `.ff` pipeline language, CLI, and Python SDK for `ffmpeg` — built to catch mistakes before encoding starts and make deeply nested media graphs readable without hiding any of `ffmpeg`'s features.
 
+Compare [C, Python, the .ff DSL and the CLI](examples/README.md#choose-an-interface) on the same two-pass GIF.
+
 Try the [nine runnable media recipes](examples/README.md). Run `python -m examples.use_cases` from the checkout with the `frames` extra installed to generate a sample clip, a review proxy, a two-pass GIF, a storyboard, transcription audio and more.
 
 See the [frame runtime roadmap](ROADMAP.md) and [video session guide](docs/video.md) for persistent frame access, NumPy, [C++](docs/video.md#native-consumers), [Node and browser bindings](wasm/README.md), and HDR workflows.

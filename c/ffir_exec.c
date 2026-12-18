@@ -408,7 +408,8 @@ static int encode_and_mux(out_state_t *os, out_stream_t *ost, AVFrame *frame,
             (*total_frames)++;
             return 0;
         }
-        if (ost->transform && ost->media == AVMEDIA_TYPE_VIDEO && frame->duration > 0)
+        if (ost->media == AVMEDIA_TYPE_VIDEO && (ost->enc->flags & AV_CODEC_FLAG_FRAME_DURATION) &&
+            frame->duration > 0)
             frame->duration = av_rescale_q(frame->duration, frame_tb, ost->enc->time_base);
         if (frame->pts != AV_NOPTS_VALUE)
             frame->pts = av_rescale_q(frame->pts, frame_tb, ost->enc->time_base);
@@ -505,7 +506,8 @@ static int open_encoder_for_stream(out_state_t *os, out_stream_t *ost,
             ctx->framerate = (fr.num > 0 && fr.den > 0) ? fr : (AVRational){25, 1};
             ctx->time_base = ost->transform && src_st ? src_st->time_base : av_inv_q(ctx->framerate);
         }
-        if (ost->transform)
+        /* The GIF muxer uses the final packet duration for the last frame delay. */
+        if (ost->transform || enc->id == AV_CODEC_ID_GIF)
             ctx->flags |= AV_CODEC_FLAG_FRAME_DURATION;
         const char *pf = ffj_str(ffj_get(s, "pix_fmt"), NULL);
         if (!pf)
