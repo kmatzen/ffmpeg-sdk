@@ -285,7 +285,15 @@ class Frame:
             raise BufferError("Expected a CUDA frame")
         from . import _cuda
 
-        return _cuda.cuda_plane(self, index)
+        return _cuda.cuda_planes(self, (index,))[0]
+
+    def cuda_planes(self):
+        """Copy all native CUDA planes to a tuple of packed CuPy arrays in one batch."""
+        if self.device != "cuda":
+            raise BufferError("Expected a CUDA frame")
+        from . import _cuda
+
+        return _cuda.cuda_planes(self)
 
     def __dlpack_device__(self):
         if self.device == "cuda":
