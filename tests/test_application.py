@@ -1,5 +1,7 @@
 """Application graphs bind callbacks at execution, never during parsing."""
 
+import json
+import subprocess
 from fractions import Fraction
 from pathlib import Path
 from threading import Event
@@ -135,3 +137,204 @@ def test_failure_closes_source_and_can_rebind():
     assert closed == [True] and not seen
     job.run_application(dict(bindings, encode=seen.append))
     assert closed == [True, True] and len(seen) == 2
+
+
+@pytest.fixture
+def av_clip(tmp_path):
+    src = tmp_path / "input.mkv"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=96x64:rate=25:duration=1",
+            "-itsoffset",
+            "0.12",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=sample_rate=48000:duration=1",
+            "-vf",
+            "select='not(eq(mod(n,5),2))'",
+            "-fps_mode",
+            "vfr",
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "pcm_s16le",
+            str(src),
+        ],
+        check=True,
+    )
+    return src
+
+
+def native_job(src, dst, **kwargs):
+    return ff.transcode(
+        src,
+        dst,
+        video_codec="ffv1",
+        crf=None,
+        audio_codec="pcm_s16le",
+        audio_bitrate=None,
+        **kwargs,
+    )
+
+
+def decoded(path, media):
+    return subprocess.check_output(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            str(path),
+            "-map",
+            f"0:{media}",
+            "-f",
+            "s16le" if media == "a" else "rawvideo",
+            "-",
+        ]
+    )
+
+
+def test_filtered_av_sync(av_clip, tmp_path):
+    dst = tmp_path / "edited.mkv"
+    job = native_job(av_clip, dst, scale=(48, 32))
+    seen = []
+
+    def paint(sample):
+        assert (sample.width, sample.height) == (48, 32)
+        assert len(sample.data) == 48 * 32 * 3
+        return bytes([255, 0, 0]) * (48 * 32)
+
+    app = ff.from_file(EXAMPLE)
+    result = job.run_filtered(app, {"grade": paint, "monitor": seen.append}, sink="encode")
+    assert result == ff.ApplicationResult(20, 0, False)
+    assert len({s.data for s in seen}) > 1
+    expected = [Fraction(i, 25) for i in range(25) if i % 5 != 2]
+    assert [s.timestamp for s in seen] == expected
+    with ff.VideoReader(dst) as reader:
+        frames = list(reader)
+    assert [f.timestamp for f in frames] == expected
+    for frame in frames:
+        red, green, blue = frame.to_bytes()[:3]
+        assert red > 245 and max(green, blue) < 10
+
+    def audio_clock(path):
+        data = subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "a",
+                "-show_entries",
+                "frame=pts_time,nb_samples",
+                "-of",
+                "json",
+                str(path),
+            ]
+        )
+        return [(Fraction(f["pts_time"]), f["nb_samples"]) for f in json.loads(data)["frames"]]
+
+    source_clock = audio_clock(av_clip)
+    assert source_clock[0][0] == Fraction(3, 25)
+    assert audio_clock(dst) == source_clock
+    assert decoded(dst, "a") == decoded(av_clip, "a")
+    with pytest.raises(FileExistsError):
+        job.run_filtered(app, {"grade": paint, "monitor": seen.append}, sink="encode")
+
+
+def test_filtered_identity(av_clip, tmp_path):
+    target = tmp_path / "identity.mkv"
+    job = native_job(av_clip, target)
+    app = ff.from_dsl('external_source("input") |> external_sink("output")')
+    assert job.run_filtered(app, {}, sink="output").video == 20
+    assert decoded(av_clip, "v") == decoded(target, "v")
+
+
+def test_filtered_cleanup(av_clip, tmp_path):
+    dst = tmp_path / "existing.mkv"
+    dst.write_bytes(b"original")
+    job = native_job(av_clip, dst, overwrite=True)
+    app = ff.from_file(EXAMPLE)
+    stop = Event()
+    seen = []
+
+    def run(transform):
+        return job.run_filtered(
+            app, {"grade": transform, "monitor": seen.append}, sink="encode", cancel=stop
+        )
+
+    def fail(_):
+        raise RuntimeError("callback failed")
+
+    def cancel(sample):
+        stop.set()
+        return sample.data
+
+    with pytest.raises(RuntimeError, match="callback failed"):
+        run(fail)
+    with pytest.raises(ValueError, match="RGB24"):
+        run(lambda _: b"short")
+    assert run(cancel) == ff.ApplicationResult(1, 0, True)
+    assert run(fail) == ff.ApplicationResult(0, 0, True)
+    assert dst.read_bytes() == b"original"
+    assert not list(tmp_path.glob(".ffir-*"))
+
+
+def test_cancel_blocked_worker(tmp_path, monkeypatch):
+    import os
+    from threading import Timer
+
+    from ffmpeg_sdk import _filtered
+
+    src = tmp_path / "blocked.mkv"
+    os.mkfifo(src)
+    dest = tmp_path / "cancelled.mkv"
+    job = native_job(src, dest)
+    app = ff.from_dsl('external_source("read") |> external_sink("write")')
+    stop = Event()
+    original = subprocess.Popen
+    workers = []
+
+    def launch(cmd, **kwargs):
+        worker = original(cmd, **kwargs)
+        if "transform" in cmd:
+            workers.append(worker)
+            Timer(0.2, stop.set).start()
+        return worker
+
+    monkeypatch.setattr(_filtered.subprocess, "Popen", launch)
+    assert job.run_filtered(app, {}, sink="write", cancel=stop).cancelled
+    assert len(workers) == 1 and workers[0].poll() is not None
+    assert not dest.exists()
+
+
+def test_filtered_mp4_duration_and_large_frames(av_clip, tmp_path):
+    # Each RGB payload exceeds a typical local socket buffer. The last frame
+    # starts at 960 ms, and must contribute its full duration to the MP4.
+    target = tmp_path / "delivery.mp4"
+    job = ff.transcode(av_clip, target, scale=(512, 288))
+    invert = bytes(reversed(range(256)))
+    result = job.run_filtered(
+        ff.from_file(EXAMPLE),
+        {"grade": lambda s: s.data.translate(invert), "monitor": lambda s: None},
+        sink="encode",
+    )
+    assert result.video == 20
+    streams = json.loads(
+        subprocess.check_output(
+            ["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(target)]
+        )
+    )["streams"]
+    video, audio = streams
+    assert video["codec_name"] == "h264" and audio["codec_name"] == "aac"
+    assert audio["channels"] == 1
+    assert float(video["duration"]) == pytest.approx(1, abs=0.002)
+    # AAC priming can shift the first packet. Compare presentation end times.
+    assert float(audio["start_time"]) + float(audio["duration"]) == pytest.approx(1.12, abs=0.025)

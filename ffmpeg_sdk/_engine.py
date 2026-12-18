@@ -56,7 +56,13 @@ def surface_index_path() -> Path:
 def ensure_ffir() -> Path:
     """Return path to the standalone C `ffir` libav* worker, compiling it on first use if needed."""
     bin_path = ffir_bin_path()
-    if bin_path.exists():
+    sources = (
+        "ffir.c", "ffir_json.c", "ffir_cli.c", "ffir_exec.c",
+        "ffir_internal.h", "ffir.h", "ffir_json.h", "ffir_scale.h",
+    )
+    if bin_path.exists() and all(
+        (C_DIR / name).stat().st_mtime_ns <= bin_path.stat().st_mtime_ns for name in sources
+    ):
         return bin_path
     build_dir = _state_root()
     build_dir.mkdir(parents=True, exist_ok=True)

@@ -19,6 +19,8 @@ class MediaSample:
     data: Any
     timestamp: Fraction | None
     media: Literal["video", "audio"] = "video"
+    width: int | None = None
+    height: int | None = None
 
     def __post_init__(self):
         if self.media not in ("video", "audio"):
@@ -85,7 +87,7 @@ def execute(nodes: list[dict], bindings: Bindings, cancel: Event | None) -> Appl
             if stop.is_set():
                 break
             if isinstance(item, Frame):
-                item = MediaSample(item, item.timestamp)
+                item = MediaSample(item, item.timestamp, width=item.width, height=item.height)
             if not isinstance(item, MediaSample):
                 raise TypeError("Application sources must yield Frame or MediaSample")
             _dispatch(nodes, callbacks, item)

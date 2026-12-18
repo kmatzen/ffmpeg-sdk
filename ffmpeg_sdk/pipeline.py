@@ -9,13 +9,13 @@ import shlex
 import struct
 import subprocess
 import tempfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from threading import Event
 from typing import Any
 
 from ffmpeg_sdk._engine import bind_engine_paths, ensure_ffir, ensure_probe, ensure_surface
-from ffmpeg_sdk.application import ApplicationResult, Bindings, execute
+from ffmpeg_sdk.application import ApplicationResult, Bindings, Callback, execute
 from ffmpeg_sdk.probe import MediaInfo, check_inputs
 
 
@@ -370,6 +370,28 @@ class Pipeline:
             raise ValueError("Expected an application pipeline")
         self.check()
         return execute(self._ir["application"], bindings, cancel)
+
+    def run_filtered(
+        self,
+        application: Pipeline,
+        bindings: Mapping[str, Callback],
+        *,
+        sink: str,
+        cancel: Event | None = None,
+    ) -> ApplicationResult:
+        """Feed post-filter RGB24 through an application tree before native encoding.
+
+        The worker binds the source and selected sink. Audio stays in the worker.
+        Counts cover dispatched samples only. Cancellation discards the staged file.
+        """
+        from ffmpeg_sdk._filtered import run_filtered
+
+        self._require_media_pipeline()
+        if "application" not in application._ir:
+            raise ValueError("Expected an application pipeline")
+        application.check()
+        self.check()
+        return run_filtered(self.to_ir(), application._ir["application"], bindings, sink, cancel)
 
     def process_frames(self, writer, transform=None, *, max_frames: int = 0) -> int:
         """Send one graph's RGB24 output through a synchronous array transform.
