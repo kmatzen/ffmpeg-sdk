@@ -1,0 +1,29 @@
+# Three two-second highlights, with two half-second overlaps.
+param first  : Path = "first.mkv"
+param second : Path = "second.mkv"
+param third  : Path = "third.mkv"
+param music  : Path = "music.wav"
+param out    : Path = "montage.mp4"
+
+a = open($first)
+b = open($second)
+c = open($third)
+track = open($music)
+
+# Normalize the inputs before xfade. Preserve aspect ratio and center each shot.
+fn shot(v: Video) -> Video {
+  v |> fps(24fps)
+    |> scale(640, 360, force_original_aspect_ratio: "decrease")
+    |> pad(640, 360, (ow-iw)/2, (oh-ih)/2)
+    |> setsar(1)
+    |> format(pix_fmts: "yuv444p")
+}
+
+opening = a.v[0.25s..2.25s] |> shot
+middle  = b.v[0.5s..2.5s] |> shot
+closing = c.v[0.75s..2.75s] |> shot
+
+blend = xfade([opening, middle], transition: "fade", duration: 0.5s, offset: 1.5s)
+video = xfade([blend, closing], transition: "wipeleft", duration: 0.5s, offset: 3s)
+audio = track.a[0s..5s] |> fade_in(0.2s) |> fade_out(0.5s, at: 4.5s)
+clip(video: video, audio: audio) -> $out { h264(crf: 18, faststart), aac(128k) }

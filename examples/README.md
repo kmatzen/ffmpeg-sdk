@@ -3,6 +3,7 @@
 Run the [Python examples](use_cases.py) from the repository root. The default
 run creates three seconds of motion and audio, then processes the clip eight
 ways. It downloads no media. The CUDA example runs only when selected.
+For a multi-clip edit with music, run the separate [highlight montage](#cut-a-highlight-montage).
 
 Use Python 3.10+, FFmpeg and ffprobe, a C compiler, pkg-config and FFmpeg
 development headers as described in the [installation guide](../README.md#install--quick-start).
@@ -31,6 +32,46 @@ entry in `cuts-cpu.json`. It should point to frame 36 at 3/2 seconds.
 | Cover a fixed lower third | `mask` | `masked.mkv` shows a Python pixel edit in a native pipeline. The worker retains video timing and encodes available audio to PCM. This fixed mask does no object tracking. |
 | Check an RGB intermediate | `lossless` | `rgb.mkv` stores the decoded RGB24 frames in FFV1. A second decode must match the original RGB SHA-256. The video-only writer uses a constant rate, falling back to 24 fps if unavailable. |
 | Run cut detection on NVIDIA hardware | `cuda` | `cuts-cuda.json` uses the same scoring function with NVDEC and CuPy. Only the per-frame score returns to the host. |
+
+## Cut a highlight montage
+
+Run the [Python demo](montage.py) to generate three animated landscapes,
+an original 120 bpm soundtrack and a five-second H.264/AAC edit. The
+sources use 24, 30 and 20 fps. No media downloads or GPU are required.
+
+```sh
+python -m examples.montage
+```
+
+Play `build/montage/montage.mp4`. Use `--output NEW_DIRECTORY` for another
+render. The directory also contains all four inputs so you can change the
+edit without regenerating them.
+
+The edit lives in [montage.ff](montage.ff). Each slice starts its timeline at
+zero. The shared `shot` function converts the video to 24 fps and fits it
+inside 640×360 with padding. The source clips can be silent. The separate
+music track fades in over 0.2 seconds and out over the last 0.5 seconds.
+
+| Shot | Source interval | Position in the edit | Transition into shot |
+| --- | --- | --- | --- |
+| Dawn | 0.25–2.25 s | 0–2 s | Opening shot |
+| Day | 0.50–2.50 s | 1.5–3.5 s | Half-second dissolve |
+| Night | 0.75–2.75 s | 3–5 s | Half-second wipe from right to left |
+
+To use your own footage, supply three square-pixel SDR videos of at least
+three seconds each and a soundtrack of at least five seconds. The montage
+uses only the video from each clip and the audio from the music file.
+
+```sh
+ffmpeg-sdk run examples/montage.ff --probe-inputs --no-overwrite \
+  --set first=arrival.mp4 --set second=action.mp4 --set third=outro.mp4 \
+  --set music=score.wav --set out=highlights.mp4
+```
+
+To change the timing, set each `xfade` offset to the running length of
+the edit minus the new overlap. Three two-second shots with two 0.5-second
+overlaps yield five seconds. Adjust the music trim and fade-out position
+when the total length changes.
 
 ## Choose an interface
 

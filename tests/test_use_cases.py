@@ -10,7 +10,7 @@ import ffmpeg_sdk as ff
 
 np = pytest.importorskip("numpy")
 
-from examples import use_cases
+from examples import montage, use_cases
 
 
 def streams(path):
@@ -108,3 +108,34 @@ def test_silent_input_and_existing_directory(tmp_path):
     with pytest.raises(SystemExit):
         use_cases.main(args)
     assert (out / "report.json").read_bytes() == before
+
+
+def test_montage(tmp_path):
+    dest = montage.render(tmp_path / "highlight reel")
+    video, music = ff.probe_media(dest)["streams"]
+    assert (video["codec_name"], music["codec_name"]) == ("h264", "aac")
+    assert float(video["duration"]) == pytest.approx(5, abs=0.04)
+    assert float(music["duration"]) == pytest.approx(5, abs=0.04)
+
+    # Sample the static sky on each side, away from the moving ridgelines.
+    def sky(frame):
+        band = frame.numpy()[15:50]
+        return np.array([band[:, 30:180].mean((0, 1)), band[:, 460:600].mean((0, 1))])
+
+    with ff.VideoReader(dest) as reader:
+        assert (reader.width, reader.height, reader.fps) == (640, 360, 24)
+        assert len(reader.build_index()) == 120
+        dawn, blend, day, wipe, night = (sky(reader[i]) for i in (12, 42, 60, 78, 108))
+    assert dawn[0, 0] > day[0, 0] + 70
+    assert day[0, 1] > night[0, 1] + 70
+    np.testing.assert_allclose(blend, (dawn + day) / 2, atol=10)
+    np.testing.assert_allclose(wipe[0], day[0], atol=10)
+    np.testing.assert_allclose(wipe[1], night[1], atol=10)
+
+    samples = np.frombuffer(audio(dest), dtype="<i2")
+    assert music["channels"] == 1 and int(music["sample_rate"]) == 48000
+    # Compare 20 ms windows inside the program, excluding any AAC padding.
+    level = samples[120000:120960].std()
+    assert level > 1000
+    assert samples[:960].std() < level / 4
+    assert samples[239040:240000].std() < level / 4
