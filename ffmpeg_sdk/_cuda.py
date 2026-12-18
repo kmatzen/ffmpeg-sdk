@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes as ct
 import sys
 from functools import lru_cache
+from typing import NamedTuple
 
 from ._video import CudaPlane, check, library
 
@@ -12,6 +13,8 @@ from ._video import CudaPlane, check, library
 _CONTEXT = 1
 _DEVICE_ORDINAL = 9
 _K_DL_CUDA = 2
+_EVENT_DISABLE_TIMING = 2
+_LEGACY_STREAM = 1
 
 
 def _check(status, operation):
@@ -27,7 +30,13 @@ def _driver():
         raise BufferError("CUDA DLPack requires an NVIDIA driver") from exc
     ptr, addr = ct.c_void_p, ct.c_size_t
     driver.cuPointerGetAttribute.argtypes = [ptr, ct.c_int, addr]
-    driver.cuMemcpyPeer.argtypes = [addr, ptr, addr, ptr, ct.c_size_t]
+    driver.cuCtxPushCurrent_v2.argtypes = [ptr]
+    driver.cuCtxPopCurrent_v2.argtypes = [ct.POINTER(ptr)]
+    driver.cuEventCreate.argtypes = [ct.POINTER(ptr), ct.c_uint]
+    driver.cuEventRecord.argtypes = [ptr, ptr]
+    driver.cuEventDestroy_v2.argtypes = [ptr]
+    driver.cuStreamWaitEvent.argtypes = [ptr, ptr, ct.c_uint]
+    driver.cuMemcpyPeerAsync.argtypes = [addr, ptr, addr, ptr, ct.c_size_t, ptr]
     return driver
 
 
@@ -74,7 +83,16 @@ def _layout(frame):
     return _LAYOUTS[fmt]
 
 
-def _copy_plane(cp, frame, index):
+class _Transfer(NamedTuple):
+    view: object
+    dst: int
+    dst_ctx: int
+    src: int
+    src_ctx: int
+    extent: int
+
+
+def _prepare_plane(cp, frame, index):
     count, unit, interleaved, factor = _layout(frame)
     if not isinstance(index, int) or not 0 <= index < count:
         raise IndexError(index)
@@ -99,19 +117,59 @@ def _copy_plane(cp, frame, index):
     dst_ctx = _attribute(dst, _CONTEXT, ct.c_void_p)
     if not src_ctx or not dst_ctx:
         raise BufferError("Expected CUDA device allocations with owning contexts")
-    _check(_driver().cuMemcpyPeer(dst, dst_ctx, plane.address, src_ctx, extent), "cuMemcpyPeer")
-    # cuMemcpyPeer orders against both contexts but may return before the
-    # device copy finishes. Keep the decoder frame alive through completion.
-    cp.cuda.runtime.deviceSynchronize()
     shape = (h, w, channels) if channels == 2 else (h, w)
     strides = (plane.pitch, channels * unit, unit)[: len(shape)]
-    return cp.ndarray(shape, dtype=storage.dtype, memptr=storage.data, strides=strides)
+    view = cp.ndarray(shape, dtype=storage.dtype, memptr=storage.data, strides=strides)
+    return _Transfer(view, dst, dst_ctx, plane.address, src_ctx, extent)
+
+
+def _wait_for_decode(driver, src_ctx, stream):
+    # FFmpeg devices opened by the SDK use CUDA's legacy default stream.
+    # Record there, then restore CuPy's context before submitting the wait.
+    event = ct.c_void_p()
+    popped = ct.c_void_p()
+    _check(driver.cuCtxPushCurrent_v2(src_ctx), "cuCtxPushCurrent")
+    try:
+        try:
+            _check(driver.cuEventCreate(ct.byref(event), _EVENT_DISABLE_TIMING), "cuEventCreate")
+            _check(driver.cuEventRecord(event, _LEGACY_STREAM), "cuEventRecord")
+        finally:
+            _check(driver.cuCtxPopCurrent_v2(ct.byref(popped)), "cuCtxPopCurrent")
+        _check(driver.cuStreamWaitEvent(stream, event, 0), "cuStreamWaitEvent")
+    finally:
+        # CUDA defers reclamation while a recorded event is still in flight.
+        if event.value:
+            _check(driver.cuEventDestroy_v2(event), "cuEventDestroy")
+
+
+def _copy_planes(cp, frame, indices):
+    stream = cp.cuda.get_current_stream()
+    if stream.is_capturing():
+        raise BufferError("CUDA graph capture cannot retain decoder surfaces")
+    # Allocate and validate every destination before enqueueing any copies.
+    transfers = [_prepare_plane(cp, frame, index) for index in indices]
+    src_ctx = transfers[0].src_ctx
+    if any(t.src_ctx != src_ctx or t.dst_ctx != transfers[0].dst_ctx for t in transfers):
+        raise BufferError("Inconsistent CUDA plane contexts")
+    driver = _driver()
+    _wait_for_decode(driver, src_ctx, stream.ptr)
+    try:
+        for t in transfers:
+            _check(
+                driver.cuMemcpyPeerAsync(t.dst, t.dst_ctx, t.src, t.src_ctx, t.extent, stream.ptr),
+                "cuMemcpyPeerAsync",
+            )
+    finally:
+        # Keep frame and all destinations alive until DMA completes, even when
+        # a later enqueue fails. No device-wide barrier or per-plane host wait.
+        stream.synchronize()
+    return [t.view for t in transfers]
 
 
 def cuda_plane(frame, index):
     cp = _cupy()
     with cp.cuda.Device(device(frame)[1]):
-        return cp.ascontiguousarray(_copy_plane(cp, frame, index))
+        return cp.ascontiguousarray(_copy_planes(cp, frame, [index])[0])
 
 
 # Kr and Kb for the matrix selected by Frame.color_provenance.
@@ -167,7 +225,7 @@ def export(frame, *, stream=None, max_version=None, dl_device=None, copy=None):
     count = _layout(frame)[0]
     cp = _cupy()
     with cp.cuda.Device(target[1]):
-        planes = [_copy_plane(cp, frame, i) for i in range(count)]
+        planes = _copy_planes(cp, frame, range(count))
         color = frame.color_provenance
         rgb = _rgb(cp, planes, color["matrix"][0], color["range"][0], frame.signal.format)
         # Export the legacy capsule even when a newer maximum is accepted.

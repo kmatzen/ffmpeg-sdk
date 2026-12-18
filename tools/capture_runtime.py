@@ -152,6 +152,9 @@ CLOCK = {"speed", "bitrate", "fps", "out_time", "out_time_ms", "out_time_us"}
 def fix_clock(text: str) -> str:
     out = []
     for line in text.splitlines():
+        # Human-readable stderr stats include wall time alongside media time.
+        if line.startswith("frame="):
+            line = re.sub(r" elapsed=\d+:\d{2}:\d{2}\.\d+(?=\s*$)", " elapsed=<clock>", line)
         key, sep, _ = line.partition("=")
         out.append(f"{key}=<clock>" if sep and key in CLOCK else line)
     return "\n".join(out) + "\n"
