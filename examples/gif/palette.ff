@@ -1,0 +1,8 @@
+import "./prepare.ff"
+
+param in : Path = "input.mp4"
+param palette : Path = "palette.png"
+
+src = open($in)
+colors = src.v |> prepare |> palettegen(stats_mode: "full") |> format(pix_fmts: "rgba")
+colors -> $palette { png }

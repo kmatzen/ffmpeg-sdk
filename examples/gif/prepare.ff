@@ -1,0 +1,4 @@
+# Sample exactly the same frames in both passes.
+fn prepare(video: Video) -> Video {
+  video |> fps(10fps) |> scale(320, -2, flags: "lanczos")
+}

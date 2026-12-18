@@ -689,6 +689,11 @@ static int probe_graph_libav(const char *fgraph, char *err, size_t err_cap)
         snprintf(name, sizeof(name), "in_%d", idx);
         if (mt == AVMEDIA_TYPE_AUDIO)
             snprintf(args, sizeof(args), "sample_rate=48000:sample_fmt=fltp:channel_layout=stereo");
+        else if (cur->pad_idx == 1 && cur->filter_ctx->filter == avfilter_get_by_name("paletteuse"))
+            /* Match the external palette fixture used by tools/av_probe.c. */
+            snprintf(args, sizeof(args),
+                     "video_size=16x16:pix_fmt=%d:time_base=1/25:pixel_aspect=1/1",
+                     AV_PIX_FMT_RGBA);
         else
             snprintf(args, sizeof(args),
                      "video_size=320x240:pix_fmt=%d:time_base=1/25:pixel_aspect=1/1",

@@ -195,10 +195,15 @@ def test_decompile_all_58_runnable_corpus_commands_round_trip() -> None:
         if not r.get("build_requires")
     ]
     assert len(rows) == 58
+    encoders = ffmpeg_sdk.capabilities()["encoder"]
     failures: list[str] = []
     for r in rows:
         ir, _ = rt.parse(r["argv"])
         code = ffmpeg_sdk.decompile_ir(ir)
+        if "h264_videotoolbox" in r["argv"] and "h264_videotoolbox" not in encoders:
+            with pytest.raises(ffmpeg_sdk.DSLTypeError, match="unknown encoder 'h264_videotoolbox'"):
+                ffmpeg_sdk.from_dsl(code, source=f"{r['id']}.ff")
+            continue
         pipe = ffmpeg_sdk.from_dsl(code, source=f"{r['id']}.ff")
         rep = pipe.check(raise_on_error=False)
         if not rep.ok:
