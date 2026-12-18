@@ -97,6 +97,11 @@ jobs:
           cd /tmp
           /tmp/sdk/bin/ffmpeg-sdk check "$GITHUB_WORKSPACE/examples/pip_grid.ff"
           /tmp/sdk/bin/python "$GITHUB_WORKSPACE/tests/check_minimal.py"
+      - name: Compile installed CUDA kernels offline
+        working-directory: /tmp
+        run: |
+          /tmp/sdk/bin/python -m pip install nvidia-cuda-nvrtc-cu12==12.9.86
+          /tmp/sdk/bin/python "$GITHUB_WORKSPACE/tests/check_cuda_wheel.py"
 
   wasm:
     needs: package
