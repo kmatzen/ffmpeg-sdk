@@ -244,7 +244,17 @@ Build with `cmake -S . -B build/native && cmake --build build/native`.
 The default target needs only C11 and four FFmpeg libraries. Add
 `-DFFIR_BUILD_TESTS=ON` to enable the C++ consumer tests, then run
 `ctest --test-dir build/native`. Add `-DBUILD_SHARED_LIBS=ON` for a shared
-library. Link the ffir_video target using add_subdirectory. See
+library. Use `add_subdirectory` or install with
+`cmake --install build/native --prefix /path/to/sdk`. A separate C++14 project
+can set `-Dffir_video_ROOT=/path/to/sdk` and link the exported target.
+
+```cmake
+find_package(ffir_video CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE ffir::video)
+```
+
+Run `bash tests/check_cpp.sh` to install and relocate both variants and
+build the [standalone consumer](../tests/cpp/main.cpp) against each. See
 [c/test_video.cpp](../c/test_video.cpp) for padded input and retained output,
 [c/ffir_video.h](../c/ffir_video.h) for C ownership and error conventions.
 Downstream integrations wrap planes using the returned row stride and keep
@@ -331,8 +341,32 @@ try {
 }
 ```
 
-Keep the generated .wasm and .mjs together. This is a source build. The
-Python wheel does not distribute FFmpeg binaries.
+Keep the generated .wasm and .mjs together. The Python wheel does not
+distribute FFmpeg binaries.
+
+### Testing and distributing the JavaScript package
+
+The `wasm-distributions` CI artifact contains a single ES module package for
+Node and browsers, a corresponding source archive and checksums. Tagged
+releases attach these files to GitHub. Install the downloaded tarball with
+`npm install ./kmatzen-ffmpeg-sdk-VERSION.tgz`. See the
+[package guide](../wasm/README.md) for browser setup and relinking.
+
+To build locally, keep the Emscripten environment and `FFMPEG_SRC` from
+the build step active. Use a clean FFmpeg source tree matching the static
+libraries. With Node 22, npm, TypeScript and Chrome on PATH, run
+
+```sh
+bash wasm/package.sh
+bash wasm/test-rebuild.sh build/wasm/dist/*.tar.gz
+bash wasm/test-package.sh build/wasm/dist/*.tgz
+```
+
+The rebuild check compares both runtime files byte for byte.
+Set `CHROME_BIN` to a Chromium executable if needed. The package test installs
+the tarball offline outside the checkout and checks the same RGB pixels,
+timestamps, EOF, retained frame and seek in Node, Chrome and a browser worker.
+CI requires the TypeScript consumer check. Locally it runs when `tsc` is on PATH.
 
 ## Framewright compatibility example
 

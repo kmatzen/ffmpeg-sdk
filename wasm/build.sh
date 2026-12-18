@@ -8,8 +8,11 @@ deps="$out/deps"
 mkdir -p "$out/ffmpeg"
 cd "$out/ffmpeg"
 if [[ ! -f "$deps/lib/libavformat.a" ]]; then
+    # Source paths in FFmpeg assertions and Git metadata otherwise vary after extraction.
+    export revision="$(cat "$src/RELEASE")"
     "$src/configure" --prefix="$deps" --cc=emcc --cxx=em++ --ar=emar \
         --ranlib=emranlib --nm=llvm-nm --target-os=none --arch=x86_32 --enable-cross-compile \
+        --extra-cflags="-ffile-prefix-map=$src=ffmpeg" \
         --disable-asm --disable-inline-asm --disable-x86asm --disable-pthreads \
         --disable-autodetect --disable-network --disable-programs --disable-doc \
         --disable-avdevice --disable-avfilter --disable-debug --disable-everything \

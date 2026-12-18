@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(video_consumer LANGUAGES CXX)
+find_package(ffir_video CONFIG REQUIRED)
+add_executable(consumer main.cpp)
+target_compile_features(consumer PRIVATE cxx_std_14)
+target_link_libraries(consumer PRIVATE ffir::video)
+enable_testing()
+add_test(NAME installed_sdk COMMAND consumer)
