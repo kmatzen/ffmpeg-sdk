@@ -316,10 +316,8 @@ def test_native_guard_on_cpu(tmp_path):
     assert not info.address
 
 
-@pytest.mark.skipif(os.getenv("FFIR_TEST_DECODER") != "cuda", reason="Requires CUDA and NVDEC")
-def test_nvdec_hardware(tmp_path):
-    import cupy as cp
-
+@pytest.fixture
+def red_clip(tmp_path):
     path = tmp_path / "red.mp4"
     subprocess.run(
         [
@@ -342,6 +340,14 @@ def test_nvdec_hardware(tmp_path):
         ],
         check=True,
     )
+    return path
+
+
+@pytest.mark.skipif(os.getenv("FFIR_TEST_DECODER") != "cuda", reason="Requires CUDA and NVDEC")
+def test_nvdec_hardware(red_clip):
+    import cupy as cp
+
+    path = red_clip
     ordinal = cp.cuda.runtime.getDevice()
     stream = cp.cuda.Stream(non_blocking=True)
     producer = cp.cuda.Stream(non_blocking=True)
@@ -389,6 +395,52 @@ def test_nvdec_hardware(tmp_path):
     assert report["frames"] == 4
     for name in ("dlpack", "cpu_round_trip"):
         assert 0 < report[name]["median_ms"] <= report[name]["p95_ms"]
+
+
+@pytest.mark.skipif(
+    os.getenv("FFIR_TEST_CUDA_TORCH") != "1", reason="Requires CUDA PyTorch and NVDEC"
+)
+def test_torch_stream_and_ownership(red_clip):
+    import cupy as cp
+    import torch
+
+    ordinal = cp.cuda.runtime.getDevice()
+    producer = cp.cuda.Stream(non_blocking=True)
+    consumer = torch.cuda.Stream(device=ordinal)
+    assert producer.ptr != consumer.cuda_stream
+
+    with (
+        ff.VideoDevice("cuda", str(ordinal)) as device,
+        ff.VideoReader(red_clip, device=device) as reader,
+        producer,
+        torch.cuda.stream(consumer),
+    ):
+        frame = reader.read()
+        rgb = torch.from_dlpack(frame)
+        assert rgb.device == torch.device("cuda", ordinal)
+        assert rgb.shape == (240, 320, 3) and rgb.dtype == torch.uint8
+        # Queue reads on the PyTorch stream before any host synchronization.
+        sample = rgb[0, 0].clone()
+        rgb[0, 0].zero_()
+        y, uv = (torch.from_dlpack(plane) for plane in frame.cuda_planes())
+        luma = y[0, 0].clone()
+        y[0, 0].zero_()
+        fresh = torch.from_dlpack(frame)
+        reader.seek_frame(0)
+        assert reader.read().device == "cuda"
+    del frame, reader, device
+    gc.collect()
+    consumer.synchronize()
+
+    assert y.shape == (240, 320) and uv.shape == (120, 160, 2)
+    assert y.device == uv.device == rgb.device
+    assert y.dtype == uv.dtype == torch.uint8
+    assert y[0, 0].item() == 0
+    np.testing.assert_allclose(luma.cpu().numpy(), 81, atol=2)
+    np.testing.assert_allclose(uv[0, 0].cpu().numpy(), [90, 240], atol=2)
+    np.testing.assert_array_equal(rgb[0, 0].cpu().numpy(), [0, 0, 0])
+    np.testing.assert_allclose(sample.cpu().numpy(), [255, 0, 0], atol=4)
+    np.testing.assert_array_equal(fresh[0, 0].cpu().numpy(), sample.cpu().numpy())
 
 
 def test_benchmark_order_and_timing(simulated, monkeypatch):

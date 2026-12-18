@@ -171,7 +171,20 @@ y, uv = (torch.from_dlpack(plane) for plane in frame.cuda_planes())
 print(y.shape, uv.shape)  # (H, W), (ceil(H/2), ceil(W/2), 2)
 ```
 
-Run the hardware test with a CUDA-capable FFmpeg installation, CuPy,
+### Checking CUDA exports
+
+Linux CI also tests the installed wheel outside the source tree. After
+checking the minimal install, it uses NVIDIA NVRTC to compile both sample
+widths for Turing (SM 7.5) and Ada (SM 8.9) and checks the PTX entry point
+and machine code size. To repeat the compiler check on Linux x86-64 with
+the SDK wheel installed, run these commands from the repository.
+
+```sh
+python -m pip install nvidia-cuda-nvrtc-cu12==12.9.86
+python -I tests/check_cuda_wheel.py
+```
+
+This check runs without a GPU. Run the hardware test with a CUDA-capable FFmpeg installation, CuPy,
 NumPy and pytest. It checks two non-default streams, decoder teardown,
 seeking and mutation isolation. It also compares all six layouts, both
 ranges and every supported matrix against a NumPy reference with a
@@ -180,6 +193,15 @@ C++ and uses a simulated driver for the memory and protocol tests.
 
 ```sh
 FFIR_TEST_DECODER=cuda python -m pytest -q tests/test_cuda_dlpack.py tests/test_devices.py
+```
+
+With a CUDA-enabled PyTorch installation, the optional consumer test
+imports both RGB and native NV12 planes on a separate PyTorch stream.
+It checks queued reads, mutation isolation and tensor lifetime across a
+seek and decoder teardown. PyTorch is only needed for this test.
+
+```sh
+FFIR_TEST_CUDA_TORCH=1 python -m pytest -q tests/test_cuda_dlpack.py -k torch
 ```
 
 For GPUs with HEVC Main10 decode and an FFmpeg build with 10-bit libx265,
