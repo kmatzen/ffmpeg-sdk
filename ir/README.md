@@ -2,7 +2,12 @@
 
 [`ir.schema.json`](ir.schema.json) defines the pipeline intermediate representation (JSON Schema draft 2020-12). Every pipeline in `ffmpeg-sdk` — whether parsed from an existing `ffmpeg` command line, authored directly as JSON, or emitted by a future high-level helper — takes this shape.
 
-A pipeline has three top-level stages: **inputs → graphs → outputs**, plus global and progress settings.
+The 1.1.0 application form has an ordered `application` array and no file inputs or outputs.
+The first entry is a named `source`. Each subsequent `transform` or `sink` references an earlier
+producer by name in `from`. Names are unique and every producer must lead to a sink.
+Only the host supplies executable bindings. See [application pipelines](../docs/video.md#application-pipelines).
+
+The 1.0.0 FFmpeg form has three top-level stages **inputs → graphs → outputs**, plus global and progress settings.
 
 ```
 global     threads · log_level · timestamps · hw_devices · auto_conversion_filters · options

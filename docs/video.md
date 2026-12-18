@@ -124,6 +124,61 @@ swscale default. Check the original tags before color-critical work.
 The native API exposes `ffir_reader_signal` and `ffir_frame_signal`, C++ uses
 `signal()`, and JavaScript returns decoded fields in `frame.sourceSignal`.
 
+## Application pipelines
+
+[application.ff](../examples/application.ff) declares a branched pipeline.
+
+```ff
+frames = external_source("camera")
+processed = frames |> external_transform("grade")
+processed |> external_sink("encode")
+frames |> external_sink("monitor")
+```
+
+Bind a fresh set of Python callbacks each time you run it. This example inverts
+RGB bytes in a constant-rate clip and monitors the original timestamps.
+
+```python
+from threading import Event
+import ffmpeg_sdk as ff
+
+job = ff.from_file("examples/application.ff")
+job = ff.from_json(job.to_json())
+stop = Event()
+with ff.VideoReader("source.mkv") as reader, ff.VideoWriter(
+    "inverted.mkv", width=reader.width, height=reader.height, fps=reader.fps
+) as writer:
+    result = job.run_application({
+        "camera": lambda: reader,
+        "grade": lambda sample: bytes(255 - b for b in sample.data.to_bytes()),
+        "encode": lambda sample: writer.write(sample.data),
+        "monitor": lambda sample: print(sample.timestamp),
+    }, cancel=stop)
+print(result.video, result.audio, result.cancelled)
+```
+
+The source factory returns an iterable of retained frames or
+`ff.MediaSample(data, timestamp, media)` objects. Supply timestamps as
+`Fraction` seconds on a common clock or `None` when unknown. Video transforms
+receive a sample and return a new payload. Treat input payloads as read-only
+because branches share them. Audio samples bypass transforms and reach
+every sink in source order. Sinks receive the original timestamps even
+when the video payload changes. The application supplies interleaved audio
+and handles muxing. The video-only writer above uses its own fixed rate.
+
+The runner finishes all branches for one sample before requesting the next.
+Calling `stop.set()` during dispatch lets all sinks finish that sample.
+Cancellation cannot interrupt a blocked source or callback. Exceptions
+propagate immediately and may leave a sample partially delivered. The runner
+closes closable source iterators on exit. Keep readers and writers in your
+own context managers.
+
+Use `ffmpeg-sdk check` or `graph` to inspect these jobs. Only binding names and
+edges are serialized. Application jobs run in Python through `run_application`.
+The CLI and native worker cannot execute these callbacks. To feed filtered
+video, wrap a separate pipeline's `iter_frames()` output in `MediaSample`
+objects with unknown timestamps.
+
 ## Color and HDR
 
 Packed arrays default to rgb24. Other supported formats are bgr24, rgb48le and bgr48le. `frame.source_color`
