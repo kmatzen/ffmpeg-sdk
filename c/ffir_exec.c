@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "ffir_internal.h"
+#include "ffir_scale.h"
 
 #include <errno.h>
 #include <math.h>
@@ -89,6 +90,8 @@ typedef struct {
     int has_out_dur;
     struct SwsContext *rgb_sws;
     AVFrame *rgb_frame;
+    struct SwsContext *from_rgb;
+    ffir_transform_cb transform;
 } out_stream_t;
 
 typedef struct {
@@ -231,6 +234,12 @@ static int ensure_decoder(input_state_t *in, int st_idx, char *err, size_t err_c
         return AVERROR(ENOMEM);
     int ret = avcodec_parameters_to_context(ctx, st->codecpar);
     if (ret >= 0) {
+        /* Containers such as Matroska may specify only a channel count.
+         * Resolve mono/stereo before negotiating filters and AAC encoding. */
+        int channels = ctx->ch_layout.nb_channels;
+        if (ctx->codec_type == AVMEDIA_TYPE_AUDIO && ctx->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC &&
+            (channels == 1 || channels == 2))
+            av_channel_layout_default(&ctx->ch_layout, channels);
         ctx->pkt_timebase = st->time_base;
         ret = avcodec_open2(ctx, dec, NULL);
     }
@@ -304,7 +313,8 @@ static int write_mux_packet(out_state_t *os, out_stream_t *ost, AVPacket *pkt,
 static int emit_frame_cb(out_stream_t *ost, AVFrame *frame, AVRational tb,
                          const ffir_run_opts *opts)
 {
-    if (!opts || !opts->on_frame)
+    int edit = ost->transform && ost->media == AVMEDIA_TYPE_VIDEO;
+    if (!opts || (!opts->on_frame && !edit))
         return 0;
     ffir_frame_view v;
     memset(&v, 0, sizeof(v));
@@ -315,23 +325,24 @@ static int emit_frame_cb(out_stream_t *ost, AVFrame *frame, AVRational tb,
         v.media = 0;
         v.width = frame->width;
         v.height = frame->height;
-        if (opts->video_rgb24 && frame->format != AV_PIX_FMT_RGB24) {
-            if (!ost->rgb_sws || !ost->rgb_frame || ost->rgb_frame->width != frame->width ||
+        if (edit || (opts->video_rgb24 && frame->format != AV_PIX_FMT_RGB24)) {
+            if (!ost->rgb_frame || ost->rgb_frame->width != frame->width ||
                 ost->rgb_frame->height != frame->height) {
-                sws_freeContext(ost->rgb_sws);
                 av_frame_free(&ost->rgb_frame);
-                ost->rgb_sws = sws_getContext(frame->width, frame->height,
-                                              (enum AVPixelFormat)frame->format,
-                                              frame->width, frame->height, AV_PIX_FMT_RGB24,
-                                              SWS_BILINEAR, NULL, NULL, NULL);
                 ost->rgb_frame = av_frame_alloc();
+                if (!ost->rgb_frame)
+                    return AVERROR(ENOMEM);
                 ost->rgb_frame->format = AV_PIX_FMT_RGB24;
                 ost->rgb_frame->width = frame->width;
                 ost->rgb_frame->height = frame->height;
-                av_frame_get_buffer(ost->rgb_frame, 1);
+                int rc = av_frame_get_buffer(ost->rgb_frame, 1);
+                if (rc < 0)
+                    return rc;
             }
-            sws_scale(ost->rgb_sws, (const uint8_t *const *)frame->data, frame->linesize,
-                      0, frame->height, ost->rgb_frame->data, ost->rgb_frame->linesize);
+            int rc = ffir_scale_packed(&ost->rgb_sws, frame, ost->rgb_frame,
+                                       AVCOL_SPC_UNSPECIFIED, AVCOL_RANGE_UNSPECIFIED);
+            if (rc < 0)
+                return rc;
             v.pix_fmt = AV_PIX_FMT_RGB24;
             for (int i = 0; i < 4; i++) {
                 v.data[i] = ost->rgb_frame->data[i];
@@ -355,7 +366,31 @@ static int emit_frame_cb(out_stream_t *ost, AVFrame *frame, AVRational tb,
             v.linesize[i] = frame->linesize[i];
         }
     }
-    return opts->on_frame(&v, opts->userdata);
+    if (opts->on_frame && opts->on_frame(&v, opts->userdata))
+        return AVERROR_EXIT;
+    if (!edit)
+        return 0;
+    if (!ost->enc || frame->width != ost->enc->width || frame->height != ost->enc->height ||
+        frame->format != ost->enc->pix_fmt)
+        return AVERROR(EINVAL);
+    AVFrame *rgb = ost->rgb_frame;
+    int rc = ost->transform(&v, rgb->data[0], opts->userdata);
+    if (rc <= 0)
+        return rc; /* identity avoids a lossy round trip */
+    rc = av_frame_make_writable(frame);
+    if (rc < 0)
+        return rc;
+    ost->from_rgb = sws_getCachedContext(ost->from_rgb, v.width, v.height, AV_PIX_FMT_RGB24,
+                                         v.width, v.height, frame->format, SWS_BILINEAR,
+                                         NULL, NULL, NULL);
+    if (!ost->from_rgb)
+        return AVERROR(EINVAL);
+    rc = ffir_configure_scale(ost->from_rgb, frame->colorspace, frame->color_range, v.height, 1);
+    if (rc < 0)
+        return rc;
+    rc = sws_scale(ost->from_rgb, (const uint8_t *const *)rgb->data, rgb->linesize,
+                   0, v.height, frame->data, frame->linesize);
+    return rc == v.height ? 0 : (rc < 0 ? rc : AVERROR_INVALIDDATA);
 }
 
 static int encode_and_mux(out_state_t *os, out_stream_t *ost, AVFrame *frame,
@@ -365,13 +400,16 @@ static int encode_and_mux(out_state_t *os, out_stream_t *ost, AVFrame *frame,
     if (frame) {
         if (ost->max_frames > 0 && ost->frames_sent >= ost->max_frames)
             return 0;
-        if (emit_frame_cb(ost, frame, frame_tb, opts) != 0)
-            return AVERROR_EXIT;
+        int callback_rc = emit_frame_cb(ost, frame, frame_tb, opts);
+        if (callback_rc < 0)
+            return callback_rc;
         if (os->skip_mux || !ost->enc) {
             ost->frames_sent++;
             (*total_frames)++;
             return 0;
         }
+        if (ost->transform && ost->media == AVMEDIA_TYPE_VIDEO && frame->duration > 0)
+            frame->duration = av_rescale_q(frame->duration, frame_tb, ost->enc->time_base);
         if (frame->pts != AV_NOPTS_VALUE)
             frame->pts = av_rescale_q(frame->pts, frame_tb, ost->enc->time_base);
         else
@@ -465,8 +503,10 @@ static int open_encoder_for_stream(out_state_t *os, out_stream_t *ost,
             AVRational fr = src_st ? av_guess_frame_rate(NULL, (AVStream *)src_st, NULL)
                                    : (AVRational){25, 1};
             ctx->framerate = (fr.num > 0 && fr.den > 0) ? fr : (AVRational){25, 1};
-            ctx->time_base = av_inv_q(ctx->framerate);
+            ctx->time_base = ost->transform && src_st ? src_st->time_base : av_inv_q(ctx->framerate);
         }
+        if (ost->transform)
+            ctx->flags |= AV_CODEC_FLAG_FRAME_DURATION;
         const char *pf = ffj_str(ffj_get(s, "pix_fmt"), NULL);
         if (!pf)
             pf = ffj_str(ffj_get(ffj_get(s, "options"), "pix_fmt"), NULL);
@@ -871,6 +911,12 @@ static int build_simple_passthrough_graph(input_state_t *in, int st_idx, enum AV
 
 ffir_receipt ffir_run_libav(const ffir_pipeline *p, const ffir_run_opts *opts)
 {
+    return ffir_run_with_transform(p, opts, NULL);
+}
+
+ffir_receipt ffir_run_with_transform(const ffir_pipeline *p, const ffir_run_opts *opts,
+                                     ffir_transform_cb transform)
+{
     ffir_receipt rec;
     memset(&rec, 0, sizeof(rec));
     double t0 = now_sec();
@@ -1025,6 +1071,7 @@ ffir_receipt ffir_run_libav(const ffir_pipeline *p, const ffir_run_opts *opts)
                 int is_copy = cname && !strcmp(cname, "copy");
 
                 out_stream_t *ost = &os->streams[os->n_streams];
+                ost->transform = transform;
                 ost->ir_stream = s;
                 ost->is_copy = is_copy;
                 ost->max_frames = (int64_t)ffj_num(ffj_get(s, "frames"), 0);
@@ -1211,6 +1258,7 @@ ffir_receipt ffir_run_libav(const ffir_pipeline *p, const ffir_run_opts *opts)
                 continue;
             ret = av_read_frame(is->fmt, pkt);
             if (ret == AVERROR_EOF) {
+                ret = 0; /* Demux EOF is normal, even if no decoder has delayed frames. */
                 is->eof = 1;
                 active_ins--;
                 for (int si = 0; si < is->n_dec; si++) {
@@ -1424,6 +1472,7 @@ cleanup:
             out_stream_t *ost = &outs[oi].streams[k];
             avcodec_free_context(&ost->enc);
             sws_freeContext(ost->rgb_sws);
+            sws_freeContext(ost->from_rgb);
             av_frame_free(&ost->rgb_frame);
             for (int b = 0; b < ost->n_bsfs; b++)
                 av_bsf_free(&ost->bsfs[b]);

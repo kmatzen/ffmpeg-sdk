@@ -86,6 +86,12 @@ def render_ascii(ir: dict[str, Any]) -> str:
     lines.append(header)
     lines.append("=" * len(header))
 
+    if "application" in ir:
+        for node in ir["application"]:
+            edge = f"{node['from']} -> " if "from" in node else ""
+            lines.append(f"{edge}{node['name']} ({node['kind']})")
+        return "\n".join(lines) + "\n"
+
     lines.append("Inputs:")
     for inp in ir.get("inputs", []):
         extras: list[str] = []
@@ -181,6 +187,11 @@ def render_mermaid(ir: dict[str, Any]) -> str:
     lines.append("  classDef split fill:#fefcbf,stroke:#b7791f,color:#744210;")
     lines.append("  classDef output fill:#e6fffa,stroke:#2c7a7b,color:#1d4044;")
 
+    for node in ir.get("application", []):
+        name = _esc_mermaid(node["name"])
+        lines.append(f'  app_{name}["{node["kind"]}: {name}"]')
+        if "from" in node:
+            lines.append(f'  app_{_esc_mermaid(node["from"])} --> app_{name}')
     for inp in ir.get("inputs", []):
         nid = f"inp_{inp['id']}"
         lbl = _esc_mermaid(f"{inp['id']}: {inp['url']}")
@@ -253,6 +264,11 @@ def render_dot(ir: dict[str, Any]) -> str:
         '  node [fontname="Helvetica", fontsize=10];',
         '  edge [fontname="Helvetica", fontsize=9];',
     ]
+    for node in ir.get("application", []):
+        name = _esc_dot(node["name"])
+        lines.append(f'  "app_{name}" [label="{node["kind"]}: {name}"];')
+        if "from" in node:
+            lines.append(f'  "app_{_esc_dot(node["from"])}" -> "app_{name}";')
     for inp in ir.get("inputs", []):
         lbl = _esc_dot(f"{inp['id']}\n{inp['url']}")
         lines.append(

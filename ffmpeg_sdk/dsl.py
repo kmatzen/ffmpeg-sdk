@@ -1414,6 +1414,11 @@ class _UserFn:
     closure: dict[str, Any]
 
 
+@dataclasses.dataclass(frozen=True)
+class _ApplicationPort:
+    name: str
+
+
 class _Evaluator:
     MAX_CALL_DEPTH = 64
 
@@ -1425,6 +1430,7 @@ class _Evaluator:
         source: str,
         static_check: bool = True,
     ):
+        self.application: list[dict[str, str]] = []
         self.graph = Graph(title=Path(source).stem if source != "<string>" else None)
         self.raw_params = dict(params)
         self.params: dict[str, Any] = {k: _coerce_param(v) for k, v in params.items()}
@@ -2248,6 +2254,28 @@ class _Evaluator:
             full_args = ([piped, *pos_args]) if piped is not None else pos_args
             return self._call_user_fn(user_fn, full_args, kw_args, call, source)
 
+        if name in ("external_source", "external_transform", "external_sink"):
+            kind = name.removeprefix("external_")
+            args = [piped, *pos_args] if piped is not None else pos_args
+            if (
+                kw_args
+                or len(args) != (1 if kind == "source" else 2)
+                or not isinstance(args[-1], str)
+                or (kind != "source" and not isinstance(args[0], _ApplicationPort))
+            ):
+                raise DSLTypeError(
+                    f"{name} expects a binding name"
+                    + ("" if kind == "source" else " after an application stream"),
+                    source=source,
+                    line=call.line,
+                    col=call.col,
+                )
+            node = {"kind": kind, "name": args[-1]}
+            if kind != "source":
+                node["from"] = args[0].name
+            self.application.append(node)
+            return None if kind == "sink" else _ApplicationPort(args[-1])
+
         if name == "open":
             if not pos_args or not isinstance(pos_args[0], (str, Path)):
                 raise DSLTypeError(
@@ -2723,6 +2751,16 @@ def parse_dsl(
         static_check=static_check,
     )
     ev.exec_stmts(stmts, ev.globals, source=source, in_fn=False)
+    if ev.application:
+        if ev.graph._inputs or ev.graph._outputs:
+            raise DSLTypeError(
+                "Cannot mix external nodes and file graphs", source=source, line=1, col=1
+            )
+        job = Pipeline.from_ir({"ir_version": "1.1.0", "application": ev.application})
+        report = job.check(raise_on_error=False)
+        if not report.ok:
+            raise DSLTypeError(str(report), source=source, line=1, col=1)
+        return job
     return ev.graph.to_pipeline()
 
 

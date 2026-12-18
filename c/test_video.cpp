@@ -23,6 +23,8 @@ int main() {
     ffir::Frame held;
     {
         ffir::VideoReader reader(name);
+        if (reader.signal().bit_depth != 8)
+            return 4;
         reader.seek(1);
         held = reader.read().convert("rgb24");
         if (reader.read())
@@ -34,6 +36,13 @@ int main() {
             return 2;
     }
     std::remove(name);
+    if (std::string(held.device()) != "cpu" || held.download().info.pts != held.info.pts)
+        return 7;
+    if (held.dynamic_hdr())
+        return 6;
+    const auto signal = held.signal();
+    if (!signal.rgb || signal.chroma_width_factor || signal.bit_depth != 8)
+        return 5;
     int stride;
     return held.plane(0, stride)[0] == 125 ? 0 : 3;
 }

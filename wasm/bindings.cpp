@@ -24,6 +24,18 @@ class Reader {
         for (int y = 0; y < frame.info.height; ++y)
             std::memcpy(packed.data() + y * row, pixels + y * static_cast<ptrdiff_t>(stride), row);
         val result = val::object();
+        auto signal = source.signal();
+        val tags = val::object();
+        tags.set("format", std::string(signal.format));
+        tags.set("bitDepth", signal.bit_depth);
+        tags.set("matrix", std::string(signal.matrix));
+        tags.set("range", std::string(signal.range));
+        tags.set("primaries", std::string(signal.primaries));
+        tags.set("transfer", std::string(signal.transfer));
+        tags.set("chromaLocation", std::string(signal.chroma_location));
+        tags.set("chromaWidthFactor", signal.chroma_width_factor);
+        tags.set("chromaHeightFactor", signal.chroma_height_factor);
+        result.set("sourceSignal", tags);
         result.set("width", frame.info.width);
         result.set("height", frame.info.height);
         result.set("pts", frame.info.pts == INT64_MIN ? val::null() : val(frame.info.pts));

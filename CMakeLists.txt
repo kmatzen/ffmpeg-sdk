@@ -2,13 +2,25 @@ cmake_minimum_required(VERSION 3.16)
 project(ffir_video VERSION 0.2.0 LANGUAGES C)
 include(GNUInstallDirs)
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(AV REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswscale)
+pkg_check_modules(FFIR_AV REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswscale)
 add_library(ffir_video c/ffir_video.c)
 target_compile_features(ffir_video PRIVATE c_std_11)
-target_link_libraries(ffir_video PRIVATE PkgConfig::AV)
+target_link_libraries(ffir_video PRIVATE PkgConfig::FFIR_AV)
 target_include_directories(ffir_video PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/c>"
                            "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
-install(TARGETS ffir_video)
+add_library(ffir::video ALIAS ffir_video)
+set_target_properties(ffir_video PROPERTIES EXPORT_NAME video)
+install(TARGETS ffir_video EXPORT ffir_videoTargets)
+include(CMakePackageConfigHelpers)
+set(config_dir "${CMAKE_INSTALL_LIBDIR}/cmake/ffir_video")
+configure_package_config_file(cmake/ffir_videoConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/ffir_videoConfig.cmake" INSTALL_DESTINATION "${config_dir}")
+write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/ffir_videoConfigVersion.cmake"
+    COMPATIBILITY SameMinorVersion)
+install(EXPORT ffir_videoTargets NAMESPACE ffir:: DESTINATION "${config_dir}")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/ffir_videoConfig.cmake"
+              "${CMAKE_CURRENT_BINARY_DIR}/ffir_videoConfigVersion.cmake"
+        DESTINATION "${config_dir}")
 install(FILES c/ffir_video.h c/ffir_video.hpp DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 option(FFIR_BUILD_TESTS "Build C++ consumer tests" OFF)
 if(FFIR_BUILD_TESTS)

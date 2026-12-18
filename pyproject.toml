@@ -32,6 +32,7 @@ packages = ["ffmpeg_sdk", "runtime", "tools"]
 "tools/av_probe.c" = "tools/av_probe.c"
 "tools/build_probe.sh" = "tools/build_probe.sh"
 "c/ffir.h" = "c/ffir.h"
+"c/ffir_scale.h" = "c/ffir_scale.h"
 "c/ffir_video.h" = "c/ffir_video.h"
 "c/ffir_video.c" = "c/ffir_video.c"
 "c/ffir_internal.h" = "c/ffir_internal.h"

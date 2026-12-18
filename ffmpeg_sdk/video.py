@@ -5,15 +5,17 @@ from __future__ import annotations
 import ctypes as ct
 import hashlib
 import json
+import math
 import os
 import tempfile
 import weakref
 from bisect import bisect_left
 from fractions import Fraction
+from functools import cached_property
 from pathlib import Path
 
 from . import color as colors
-from ._video import Handle, HDRInfo, Info, check, library
+from ._video import Handle, HDRInfo, Info, Signal, check, library
 
 _FORMATS = {"rgb24": "u1", "bgr24": "u1", "rgb48le": "<u2", "bgr48le": "<u2"}
 
@@ -23,6 +25,62 @@ def _path(path):
     if "\x00" in str(path):
         raise ValueError("Invalid path")
     return os.fsencode(path)
+
+
+def _signal(query, handle):
+    raw = Signal()
+    check(query(handle, ct.byref(raw)))
+    values = {}
+    for name, kind in raw._fields_:
+        value = getattr(raw, name)
+        values[name] = value.decode() if kind is ct.c_char_p else value
+    values["rgb"] = bool(raw.rgb)
+    return colors.Signal(**values)
+
+
+def device_types() -> tuple[str, ...]:
+    """Hardware backends compiled into libav. Opening a device tests availability."""
+    native = library()
+    names = []
+    while name := native.device_type(len(names)):
+        names.append(name.decode())
+    return tuple(names)
+
+
+class VideoDevice:
+    """Explicit FFmpeg hardware device and reusable upload pool."""
+
+    def __init__(self, name: str, selector: str | None = None):
+        if name not in device_types():
+            raise ValueError(f"Unknown or uncompiled hardware device {name!r}")
+        if selector is not None and (not isinstance(selector, str) or "\0" in selector):
+            raise ValueError("Expected a device selector string without NUL")
+        native = library()
+        self.name = name
+        self._handle = Handle()
+        check(
+            native.device_open(
+                ct.byref(self._handle),
+                name.encode(),
+                None if selector is None else selector.encode(),
+            )
+        )
+        self._close = weakref.finalize(self, native.device_close, self._handle)
+
+    def _active(self):
+        if not self._close.alive:
+            raise ValueError("Device closed")
+        return self._handle
+
+    def __enter__(self):
+        self._active()
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+
+    def close(self):
+        self._close()
 
 
 class Frame:
@@ -39,8 +97,79 @@ class Frame:
         self.timestamp = self.pts * self.time_base if self.pts is not None else None
         self.duration = info.duration * self.time_base if info.duration > 0 else None
         self.source_color = colors.ColorSpec._from_info(info)
+        self._override = override
         self.color = override or self.source_color
         self.format = library().frame_format(handle).decode()
+        self.device = library().frame_device(handle).decode()
+
+    def upload(self, device: VideoDevice) -> Frame:
+        """Upload the native pixel layout without converting color or reducing precision."""
+        if not isinstance(device, VideoDevice):
+            raise TypeError("Expected a VideoDevice")
+        self._require_cpu()
+        out = Handle()
+        check(library().frame_upload(self._handle, device._active(), ct.byref(out)))
+        return Frame(out, self._info, self.index, self._override)
+
+    def download(self) -> Frame:
+        """Return a CPU frame ready for host access, preserving the frame clock."""
+        if self.device == "cpu":
+            return self
+        out = Handle()
+        check(library().frame_download(self._handle, ct.byref(out)))
+        return Frame(out, self._info, self.index, self._override)
+
+    def _require_cpu(self):
+        if self.device != "cpu":
+            raise BufferError(f"Call download() before accessing {self.device} pixels on CPU")
+
+    @cached_property
+    def signal(self) -> colors.Signal:
+        """Unmodified decoded pixel layout and libav color identifiers."""
+        return _signal(library().frame_signal, self._handle)
+
+    @property
+    def color_provenance(self) -> dict[str, tuple[str, str]]:
+        """For each setting, return (value, source) for the current pixel interpretation."""
+        signal = self.signal
+        result = {}
+        for field in ("matrix", "range", "primaries", "transfer"):
+            value = getattr(self.color, field)
+            source = "frame"
+            if self.color is not self.source_color and value != "unknown":
+                source = "override"
+            if field in ("matrix", "range") and signal.rgb:
+                value = "rgb" if field == "matrix" else "full"
+                source = "pixel_format"
+            elif field == "matrix" and value in ("unknown", "rgb"):
+                if signal.matrix_code in (0, 2) or value == "rgb":
+                    value = "bt709" if self._info.height >= 720 else "bt601"
+                    source = "height"
+                elif signal.matrix_code in (4, 5, 7):
+                    value, source = signal.matrix, "frame"
+                elif signal.matrix_code in (1, 6, 9):
+                    value, source = self.source_color.matrix, "frame"
+                else:
+                    value, source = "bt601", "swscale_default"
+            elif field == "range" and value == "unknown":
+                if signal.range_code in (1, 2):
+                    value, source = self.source_color.range, "frame"
+                else:
+                    value, source = "limited", "default"
+            elif value == "unknown":
+                if getattr(signal, field + "_code") != 2 and self.color is self.source_color:
+                    value, source = getattr(signal, field), "frame"
+                else:
+                    source = "unresolved"
+            result[field] = (value, source)
+        return result
+
+    @cached_property
+    def dynamic_hdr(self) -> frozenset[str]:
+        """Dynamic HDR side data present on this frame, without interpreting it."""
+        flags = check(library().frame_dynamic_hdr(self._handle))
+        names = ("hdr10_plus", "dovi_rpu", "dovi_metadata", "hdr_vivid")
+        return frozenset(name for bit, name in enumerate(names) if flags & (1 << bit))
 
     @property
     def hdr_metadata(self):
@@ -57,6 +186,7 @@ class Frame:
         )
 
     def _packed(self, format):
+        self._require_cpu()
         if format not in _FORMATS:
             raise ValueError(f"Expected one of {tuple(_FORMATS)}")
         native = library()
@@ -112,14 +242,14 @@ class Frame:
 
     def to_linear(self, *, reference_white_nits=100):
         """Float32 RGB with source primaries and 1.0 at reference white."""
-        if reference_white_nits <= 0:
+        if not math.isfinite(reference_white_nits) or reference_white_nits <= 0:
             raise ValueError("Expected positive reference white")
         values = self.numpy("rgb48le").astype("float32") / 65535
         linear = colors._transfer(values, self.color.transfer)
         return (linear * (100 / reference_white_nits)).astype("float32")
 
-    def preview(self):
-        """Tone-map to an 8-bit sRGB preview using luminance-based Reinhard."""
+    def preview(self, *, curve="reinhard", dither=False):
+        """Tone-map to an 8-bit sRGB preview with optional ordered dithering."""
         import numpy as np
 
         rgb = self.to_linear()
@@ -136,16 +266,51 @@ class Frame:
             )
         elif self.color.primaries != "bt709":
             raise ValueError("Preview requires BT.709 or BT.2020 primaries")
-        y = np.maximum(rgb @ [0.2126, 0.7152, 0.0722], 0)
-        mapped = rgb / (1 + y[..., None])
-        return np.rint(255 * colors._transfer(mapped, "srgb", encode=True).clip(0, 1)).astype(
-            "uint8"
-        )
+        if curve == "clip":
+            mapped = rgb
+        elif curve in ("reinhard", "exponential"):
+            y = np.maximum(rgb @ [0.2126, 0.7152, 0.0722], 0)[..., None]
+            if curve == "reinhard":
+                mapped = rgb / (1 + y)
+            else:
+                # The limiting scale at black is one.
+                mapped = rgb * np.divide(-np.expm1(-y), y, out=np.ones_like(y), where=y > 0)
+        else:
+            raise ValueError("Expected reinhard, exponential or clip curve")
+        return colors._quantize(colors._transfer(mapped, "srgb", encode=True), "u1", dither)
+
+    def cuda_plane(self, index: int):
+        """Return an independent, packed CuPy array of native CUDA plane samples."""
+        if self.device != "cuda":
+            raise BufferError("Expected a CUDA frame")
+        from . import _cuda
+
+        return _cuda.cuda_planes(self, (index,))[0]
+
+    def cuda_planes(self):
+        """Copy all native CUDA planes to a tuple of packed CuPy arrays in one batch."""
+        if self.device != "cuda":
+            raise BufferError("Expected a CUDA frame")
+        from . import _cuda
+
+        return _cuda.cuda_planes(self)
 
     def __dlpack_device__(self):
+        if self.device == "cuda":
+            from . import _cuda
+
+            return _cuda.device(self)
+        self._require_cpu()
         return (1, 0)
 
     def __dlpack__(self, **kwargs):
+        if self.device == "cuda":
+            from . import _cuda
+
+            return _cuda.export(self, **kwargs)
+        self._require_cpu()
+        if kwargs.pop("copy", None) is False:
+            raise BufferError("DLPack export requires an isolated copy")
         # DLPack consumers can mutate memory. Never hand them decoder buffers.
         return self.numpy("rgb24", copy=True).__dlpack__(**kwargs)
 
@@ -153,20 +318,34 @@ class Frame:
 class VideoReader:
     """Persistent local-file reader. read() returns None at EOF."""
 
-    def __init__(self, path, *, color=None):
+    def __init__(self, path, *, color=None, device: str | VideoDevice = "cpu"):
         self._path = Path(path).absolute()
         self._override = color
         native = library()
         self._handle = Handle()
         info = Info()
-        check(native.reader_open(ct.byref(self._handle), _path(path), ct.byref(info)))
+        if isinstance(device, str) and device != "cpu":
+            device = VideoDevice(device)
+        if isinstance(device, VideoDevice):
+            self.device = device.name
+            context = device._active()
+        elif device == "cpu":
+            self.device = "cpu"
+            context = None
+        else:
+            raise TypeError("Expected a backend name or VideoDevice")
+        check(
+            native.reader_open_device(ct.byref(self._handle), _path(path), ct.byref(info), context)
+        )
         self._close = weakref.finalize(self, native.reader_close, self._handle)
+        self.signal = _signal(native.reader_signal, self._handle)
         self.codec = native.reader_codec(self._handle).decode()
         self.pixel_format = (native.reader_format(self._handle) or b"unknown").decode()
         self.width, self.height = info.width, info.height
         self.fps = Fraction(info.fps_num, info.fps_den) if info.fps_num and info.fps_den else None
         self.color = color or colors.ColorSpec._from_info(info)
         self.position = 0
+        self.last_seek_indexed = False
         self._index = None
         self._time_base = Fraction(info.tb_num, info.tb_den)
         self._ordered = False
@@ -207,6 +386,12 @@ class VideoReader:
     def __iter__(self):
         return iter(self.read, None)
 
+    def _scan_timestamps(self):
+        pts = ct.c_int64()
+        next_pts = library().reader_next_pts
+        while check(next_pts(self._handle, ct.byref(pts))):
+            yield None if pts.value == -(1 << 63) else pts.value * self._time_base
+
     def build_index(self, *, cache_dir=None):
         """Index presentation timestamps without moving the live reader."""
         if not self._close.alive:
@@ -239,7 +424,7 @@ class VideoReader:
                     pass  # Incomplete or invalid cache. Rebuild from media.
         if self._index is None:
             with VideoReader(self._path) as scan:
-                self._index = tuple(frame.timestamp for frame in scan)
+                self._index = tuple(scan._scan_timestamps())
             if self._source_id() != self._identity:
                 self._index = None
                 raise OSError("Source changed during index construction")
@@ -263,10 +448,12 @@ class VideoReader:
             raise OSError("Source changed since opening")
         if self._index is not None and index >= len(self._index):
             raise IndexError(index)
+        self.last_seek_indexed = False
         if self._ordered and (index < self.position or index - self.position > 32):
             pts = int(self._index[index] / self._time_base)
             if library().reader_seek_indexed(self._handle, index, pts) == 0:
                 self.position = index
+                self.last_seek_indexed = True
                 return
         rc = library().reader_seek_frame(self._handle, index)
         if rc < 0:
@@ -399,7 +586,7 @@ class VideoWriter:
         if isinstance(image, Frame):
             if (image.width, image.height) != (self.width, self.height):
                 raise ValueError(expected)
-            buf, offset, stride, _ = image._packed(self.format)
+            buf, _offset, stride, _ = image._packed(self.format)
             if stride > 0:
                 check(library().writer_write(self._handle, buf, len(buf), stride))
                 self.position += 1
@@ -420,18 +607,21 @@ class VideoWriter:
         check(library().writer_write(self._handle, data, view.nbytes, row))
         self.position += 1
 
-    def write_linear(self, rgb):
+    def write_linear(self, rgb, *, dither=False):
         """RGB floats in output primaries, with 1.0 representing 100 nits."""
         import numpy as np
 
         values = np.asarray(rgb)
         if not np.issubdtype(values.dtype, np.floating) or not np.isfinite(values).all():
             raise ValueError("Expected finite linear-light floats")
+        # A float16 cannot represent the maximum 16-bit integer code.
+        if values.dtype.itemsize < 4:
+            values = values.astype("float32")
         encoded = colors._transfer(values, self.color.transfer, encode=True)
         if self.format.startswith("bgr"):
             encoded = encoded[..., ::-1]
         dtype = _FORMATS[self.format]
-        self.write(np.rint(encoded.clip(0, 1) * np.iinfo(dtype).max).astype(dtype))
+        self.write(colors._quantize(encoded, dtype, dither))
 
     def consume(self, frames, transform=None):
         """Synchronous processing with one frame in flight and writer backpressure."""

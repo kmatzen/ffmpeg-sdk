@@ -50,6 +50,182 @@ reader closure. `np.from_dlpack(frame)` exports CPU RGB24 through a private
 copy because DLPack consumers can write. Use `frame.numpy("rgb24")` when a
 read-only view suffices. Do not call one session concurrently.
 
+## Devices and transfers
+
+Decoding defaults to CPU. `ff.device_types()` lists the backends compiled
+into the loaded FFmpeg libraries. Opening a `VideoDevice` checks whether
+the backend can create a context. Actual decoding also depends on the
+codec, profile, driver and hardware. An explicit request fails at open
+or decode if FFmpeg cannot supply frames on the selected backend.
+
+```python
+import ffmpeg_sdk as ff
+
+# For an H.264 input on macOS.
+with ff.VideoDevice("videotoolbox") as device:
+    with ff.VideoReader("source.mp4", device=device) as reader:
+        frame = reader[0]
+        print(frame.device, frame.format, frame.signal.format)
+
+# The frame owns a reference to its storage after both contexts close.
+cpu = frame.download()
+rgb = cpu.to_bytes("rgb24")
+```
+
+For one reader, `device="videotoolbox"` also works. Use
+`VideoDevice(name, selector)` for a backend-specific FFmpeg device string.
+Seeks reuse the selected context. Building a timestamp index uses an
+independent CPU scan. Release device frames promptly because a decoder
+may have a limited number of surfaces. Use devices and sessions serially.
+
+`frame.device` reports the storage backend, `frame.format` the FFmpeg
+storage format, and `frame.signal.format` the underlying software pixel
+layout. Inspecting signal metadata requires no download. The host can
+read the result of `download()` immediately. On CPU this returns the
+existing Python frame. For explicit uploads, use a supported source
+layout such as YUV420P with Vulkan or VideoToolbox.
+
+```python
+with ff.VideoReader("source.mp4") as source, ff.VideoDevice("vulkan") as device:
+    original = source[0]
+    resident = original.upload(device)
+    restored = resident.download()
+    assert restored.timestamp == original.timestamp
+```
+
+Uploads preserve the source layout. Unsupported layouts raise an error.
+Download before packing pixels, writing through the CPU writer, accessing
+NumPy or exporting CPU DLPack. CUDA frames also support
+[GPU DLPack](#cuda-dlpack). Other hardware backends require a download.
+The equivalent C++ calls are `ffir::VideoDevice`, `VideoReader(path, device)`,
+`frame.upload(device)` and `frame.download()`. The C API returns a null
+plane for device frames.
+
+Run `FFIR_TEST_DEVICE=vulkan python -m pytest -q tests/test_devices.py`
+with a Vulkan driver to test storage and lifetime. Set `FFIR_TEST_DECODER`
+to a backend with H.264 decode support for the seek test. Linux CI uses
+Mesa software Vulkan for transfers. macOS runs the VideoToolbox tests.
+
+## CUDA DLPack
+
+For NVIDIA decoding, use an FFmpeg build with CUDA and NVDEC support, an
+NVIDIA driver and a CuPy installation matching your CUDA runtime. For
+example, install `cupy-cuda12x` for CUDA 12. The base SDK has no CuPy or
+CUDA build dependency. CuPy is required for CUDA export even when the
+consumer is PyTorch.
+
+```python
+import cupy as cp
+import ffmpeg_sdk as ff
+
+with ff.VideoReader("source.mp4", device="cuda") as reader:
+    frame = reader[0]
+    print(frame.__dlpack_device__())  # (2, CUDA device ordinal)
+    rgb = cp.from_dlpack(frame)       # uint8, height × width × 3
+    planes = frame.cuda_planes()      # native samples in one transfer batch
+
+# RGB and native planes remain valid independently of the decoder.
+print(rgb.shape, planes[0].dtype)
+```
+
+A CUDA consumer such as `torch.from_dlpack(frame)` receives an independent,
+writable RGB24 allocation on the decoding GPU. The bridge copies between
+the FFmpeg and CuPy contexts on that GPU without staging pixels through the
+CPU. It records an event on FFmpeg's default stream, waits for it on the
+current CuPy stream and queues all plane copies there. The host waits for
+that stream once per export so the decoder can safely reuse the surface.
+This also waits for earlier work on that stream. Use a separate nonblocking
+CuPy stream to isolate unrelated work.
+CuPy exports the RGB allocation as a legacy DLPack capsule and handles
+the consumer stream handoff. Cross-device requests and `copy=False` raise
+`BufferError`. CUDA graph capture is unsupported because replay could
+reference a released decoder surface.
+
+Supported layouts are NV12, P010LE, P016LE, YUV420P, YUV444P and YUV444P16LE.
+CuPy uses NVRTC to compile a kernel on first use for each sample width.
+The kernel reads the copied planes using their row strides and writes
+directly to a packed RGB24 allocation (three bytes per pixel). It keeps
+intermediate values per thread, avoiding full-frame floating-point arrays.
+Allow for compilation during benchmark warmup.
+
+RGB conversion uses the frame's matrix and range interpretation, nearest
+chroma expansion and rounding to eight bits. It preserves transfer and
+primaries. Results can differ from CPU swscale near chroma edges. For
+precision-sensitive work, use `frame.cuda_planes()` to get a tuple of
+contiguous CuPy arrays with one stream wait for the batch. Use
+`frame.cuda_plane(i)` to copy only one plane. NV12 and P010/P016 have a two-channel UV plane at
+index 1. Planar formats have separate U and V planes. P010 samples remain
+in the high ten bits of uint16 words. Download explicitly for other layouts.
+
+Each array owns independent storage and exports DLPack individually. For
+example, a PyTorch consumer can keep the native NV12 layout without RGB
+conversion. Run the export and handoff with the same CuPy stream current.
+If you change CuPy streams after export, order the new stream after the
+original with an event because packing can still be in flight.
+
+```python
+import torch
+
+# For an NV12 CUDA frame
+y, uv = (torch.from_dlpack(plane) for plane in frame.cuda_planes())
+print(y.shape, uv.shape)  # (H, W), (ceil(H/2), ceil(W/2), 2)
+```
+
+### Checking CUDA exports
+
+Linux CI also tests the installed wheel outside the source tree. After
+checking the minimal install, it uses NVIDIA NVRTC to compile both sample
+widths for Turing (SM 7.5) and Ada (SM 8.9) and checks the PTX entry point
+and machine code size. To repeat the compiler check on Linux x86-64 with
+the SDK wheel installed, run these commands from the repository.
+
+```sh
+python -m pip install nvidia-cuda-nvrtc-cu12==12.9.86
+python -I tests/check_cuda_wheel.py
+```
+
+This check runs without a GPU. Run the hardware test with a CUDA-capable FFmpeg installation, CuPy,
+NumPy and pytest. It checks two non-default streams, decoder teardown,
+seeking and mutation isolation. It also compares all six layouts, both
+ranges and every supported matrix against a NumPy reference with a
+tolerance of one RGB code value. Regular CPU CI runs the pixel code as
+C++ and uses a simulated driver for the memory and protocol tests.
+
+```sh
+FFIR_TEST_DECODER=cuda python -m pytest -q tests/test_cuda_dlpack.py tests/test_devices.py
+```
+
+With a CUDA-enabled PyTorch installation, the optional consumer test
+imports both RGB and native NV12 planes on a separate PyTorch stream.
+It checks queued reads, mutation isolation and tensor lifetime across a
+seek and decoder teardown. PyTorch is only needed for this test.
+
+```sh
+FFIR_TEST_CUDA_TORCH=1 python -m pytest -q tests/test_cuda_dlpack.py -k torch
+```
+
+For GPUs with HEVC Main10 decode and an FFmpeg build with 10-bit libx265,
+run the additional test below. It compares every P010 sample after a
+cross-stream DLPack handoff and decoder teardown with a software decode.
+
+```sh
+FFIR_TEST_CUDA_MAIN10=1 python -m pytest -q tests/test_cuda_dlpack.py -k main10
+```
+
+To compare export latency, run from the repository with a CUDA-decodable
+clip containing at least 110 frames.
+
+```sh
+python -m benchmarks.cuda_dlpack source.mp4 --device 0 --warmup 10 --frames 100
+```
+
+The JSON report gives median and p95 milliseconds for GPU DLPack and for
+downloading, converting to RGB24 on CPU and uploading to CuPy. Both paths
+use the same frames and alternate which goes first. Timing starts after
+`reader.read()` and includes waiting for the output stream to finish.
+Outstanding decode work can affect the first export. These measurements
+describe single-frame latency, not pipelined throughput.
+
 ## Seeking and timing
 
 `read()` returns a frame or None at EOF. `reader[n]` positions and consumes
@@ -65,6 +241,118 @@ sequential counting, which can take linear time. Negative indices and slices bui
 frame. Ties select the earliest frame. Exact mode requires a matching timestamp.
 Missing timestamps prevent time seeking. Frame timestamps are absolute rational
 seconds in the stream time base. Use `fractions.Fraction` for exact values.
+
+Index construction decodes timestamps without retaining the pixels. After a
+seek, `reader.last_seek_indexed` indicates whether the native reader verified
+the indexed timestamp. Short forward jumps can still decode sequentially.
+
+### Reproduce the long-GOP benchmark
+
+From the checkout, run `python -m benchmarks.seek` with libx264 available.
+The benchmark creates a 900-frame 320×180 H.264 clip with B-frames and a
+120-frame keyframe interval. It requests 24 frames in the same seeded random
+order on both paths. Every read must match the timestamp and SHA-256 of the
+sequentially decoded RGB pixels. Timing covers positioning and reading, with
+hashing, conversion and index preparation outside the timed reads.
+
+| Measurement | Linux x86-64, FFmpeg 7.1.5 |
+| --- | ---: |
+| Build index and save to disk | 160 ms |
+| Load cached index | 2.5 ms |
+| Read 24 targets without an index | 1,019 ms |
+| Read 24 targets with an index | 243 ms |
+
+These numbers are one local run. Storage, codecs and access patterns change
+the result. CI checks correctness and reports timings without a speed cutoff.
+Use `--frames`, `--gop` and `--requests` to change the workload.
+
+## Inspect changes during decoding
+
+`reader.signal` snapshots the stream parameters reported by FFmpeg at open.
+`frame.signal` captures the decoded picture's tags even after a seek or close.
+Stream probing can derive metadata from the bitstream, so stream values are
+not guaranteed to come from the container. FFmpeg may propagate tags from
+the stream to frames. The SDK cannot distinguish inherited tags from those
+that appeared in a specific packet.
+
+```python
+with ff.VideoReader("input.mp4") as reader:
+    previous = None
+    for frame in reader:
+        current = (frame.width, frame.height, frame.signal)
+        if current != previous:
+            print(frame.index, frame.timestamp, current, frame.color_provenance)
+            previous = current
+```
+
+`Signal` preserves FFmpeg names and numeric codes for the matrix, range,
+primaries, transfer and chroma location, including values outside the smaller
+`ColorSpec` vocabulary. The first component's bit depth and horizontal and
+vertical chroma factors describe the decoded format. Factors (2, 2) mean
+4:2:0, (2, 1) mean 4:2:2, and (0, 0) indicate no separate chroma planes.
+Chroma location is reported for inspection. Conversion uses swscale's
+resampling defaults.
+
+`frame.color_provenance` maps each color setting to a value and its origin.
+Origins include `frame`, `override`, `pixel_format`, `height`, `default`,
+`swscale_default` and `unresolved`. Unsupported matrix coefficients use the
+swscale default. Check the original tags before color-critical work.
+The native API exposes `ffir_reader_signal` and `ffir_frame_signal`, C++ uses
+`signal()`, and JavaScript returns decoded fields in `frame.sourceSignal`.
+
+## Application pipelines
+
+[application.ff](../examples/application.ff) declares a branched pipeline.
+
+```ff
+frames = external_source("camera")
+processed = frames |> external_transform("grade")
+processed |> external_sink("encode")
+frames |> external_sink("monitor")
+```
+
+Bind a fresh set of Python callbacks each time you run it. This example inverts
+RGB bytes in a constant-rate clip and monitors the original timestamps.
+
+```python
+from threading import Event
+import ffmpeg_sdk as ff
+
+job = ff.from_file("examples/application.ff")
+job = ff.from_json(job.to_json())
+stop = Event()
+with ff.VideoReader("source.mkv") as reader, ff.VideoWriter(
+    "inverted.mkv", width=reader.width, height=reader.height, fps=reader.fps
+) as writer:
+    result = job.run_application({
+        "camera": lambda: reader,
+        "grade": lambda sample: bytes(255 - b for b in sample.data.to_bytes()),
+        "encode": lambda sample: writer.write(sample.data),
+        "monitor": lambda sample: print(sample.timestamp),
+    }, cancel=stop)
+print(result.video, result.audio, result.cancelled)
+```
+
+The source factory returns an iterable of retained frames or
+`ff.MediaSample(data, timestamp, media)` objects. Supply timestamps as
+`Fraction` seconds on a common clock or `None` when unknown. Video transforms
+receive a sample and return a new payload. Treat input payloads as read-only
+because branches share them. Audio samples bypass transforms and reach
+every sink in source order. Sinks receive the original timestamps even
+when the video payload changes. The application supplies interleaved audio
+and handles muxing. The video-only writer above uses its own fixed rate.
+
+The runner finishes all branches for one sample before requesting the next.
+Calling `stop.set()` during dispatch lets all sinks finish that sample.
+Cancellation cannot interrupt a blocked source or callback. Exceptions
+propagate immediately and may leave a sample partially delivered. The runner
+closes closable source iterators on exit. Keep readers and writers in your
+own context managers.
+
+Use `ffmpeg-sdk check` or `graph` to inspect these jobs. Only binding names and
+edges are serialized. Application jobs run in Python through `run_application`.
+Use `run_filtered()` below to connect a native media pipeline to an
+application tree while Python hosts the callbacks.
 
 ## Color and HDR
 
@@ -96,17 +384,101 @@ Unspecified mastering fields remain None. Set `codec="libx264rgb"` for
 lossless 8-bit RGB H.264 with QP 0. Default FFV1 stores 8-bit BGR0 or 16-bit planar GBR
 for exact RGB round trips. This does not preserve the original compressed stream.
 
+### HDR previews and precision
+
+```python
+with ff.VideoReader("input.hevc") as source:
+    for frame in source:
+        if frame.dynamic_hdr:
+            print(frame.timestamp, sorted(frame.dynamic_hdr))
+        preview = frame.preview(curve="exponential", dither=True)
+```
+
+After BT.2020 to BT.709 conversion when needed, the preview scales linear
+RGB by the ratio of output to input luminance. With 100 nits as one unit,
+the default `reinhard` maps Y to Y/(1+Y). The `exponential` curve maps Y to
+1−exp(−Y). Choose `clip` to skip tone mapping and clamp each channel to
+the display range. The result is always an 8-bit sRGB array.
+
+Both `preview()` and `writer.write_linear(rgb)` accept `dither=True`.
+This applies a fixed 4×4 Bayer pattern of less than half a code value
+before rounding, shared by all channels and frames. The default is off.
+For writes this targets the packed 8- or 16-bit input to the encoder.
+The encoder controls any later quantization such as Main10 conversion.
+
+`frame.dynamic_hdr` is a frozen set of side data names reported by the decoder.
+It can contain `hdr10_plus`, `dovi_rpu`, `dovi_metadata` and `hdr_vivid`.
+An empty set says only that the decoder exposed none of these on this frame.
+The C function `ffir_frame_dynamic_hdr` and C++ method `Frame::dynamic_hdr()`
+return the corresponding flags from `ffir_video.h`. These diagnostics are
+separate from static `hdr_metadata`. Previews ignore dynamic instructions
+and re-encoding does not preserve them.
+
 ## Native consumers
 
 Build with `cmake -S . -B build/native && cmake --build build/native`.
 The default target needs only C11 and four FFmpeg libraries. Add
 `-DFFIR_BUILD_TESTS=ON` to enable the C++ consumer tests, then run
 `ctest --test-dir build/native`. Add `-DBUILD_SHARED_LIBS=ON` for a shared
-library. Link the ffir_video target using add_subdirectory. See
+library. Use `add_subdirectory` or install with
+`cmake --install build/native --prefix /path/to/sdk`. A separate C++14 project
+can set `-Dffir_video_ROOT=/path/to/sdk` and link the exported target.
+
+```cmake
+find_package(ffir_video CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE ffir::video)
+```
+
+Run `bash tests/check_cpp.sh` to install and relocate both variants and
+build the [standalone consumer](../tests/cpp/main.cpp) against each. See
 [c/test_video.cpp](../c/test_video.cpp) for padded input and retained output,
 [c/ffir_video.h](../c/ffir_video.h) for C ownership and error conventions.
 Downstream integrations wrap planes using the returned row stride and keep
 a frame reference alive until all views have been released.
+
+## Editing video before native encoding
+
+Use `run_filtered()` when the native worker should filter, encode and mux
+the streams. The worker supplies the source of the application tree and
+takes the place of one named sink. Bind the remaining nodes in Python.
+
+```python
+import ffmpeg_sdk as ff
+
+media = ff.transcode("input.mkv", "edited.mp4", scale=(1280, 720))
+app = ff.from_file("examples/application.ff")
+invert = bytes(reversed(range(256)))
+result = media.run_filtered(
+    app,
+    {
+        "grade": lambda sample: sample.data.translate(invert),
+        "monitor": lambda sample: print(sample.timestamp, sample.width, sample.height),
+    },
+    sink="encode",
+)
+```
+
+The example expects an audio track. For silent inputs pass `audio_codec=None`
+to `transcode`. Each post-filter sample contains packed RGB24 bytes, dimensions
+and a presentation timestamp in fractional seconds (or `None`). Return the
+same bytes object to encode the original native frame without RGB conversion
+back to the encoder format. A replacement must be exactly `width * height * 3`
+bytes. Editing reduces precision to eight bits per channel. Use the session
+API for high-precision HDR edits.
+
+The worker waits for each response before continuing. Audio stays in the
+native pipeline and follows its copy or encoding settings. The result counts
+samples delivered to Python, so `result.audio` is zero. The encoder keeps
+the graph's video timestamps. Encoder delay and container time bases can
+affect reported packet times.
+
+This path supports one local MP4, MOV, MKV or WebM file with one single-pass
+encoded video stream on POSIX. Output is staged beside the destination and
+published after encoder drain and successful muxing. The default fails if the
+destination exists. Use `overwrite=True` to replace it. Pass a threading
+event as `cancel=` to discard the staged file and terminate the worker,
+including during blocked input. An executing Python callback must return
+before the runner can react. Side effects of other sinks are not rolled back.
 
 ## Application processing after a graph
 
@@ -145,8 +517,32 @@ try {
 }
 ```
 
-Keep the generated .wasm and .mjs together. This is a source build. The
-Python wheel does not distribute FFmpeg binaries.
+Keep the generated .wasm and .mjs together. The Python wheel does not
+distribute FFmpeg binaries.
+
+### Testing and distributing the JavaScript package
+
+The `wasm-distributions` CI artifact contains a single ES module package for
+Node and browsers, a corresponding source archive and checksums. Tagged
+releases attach these files to GitHub. Install the downloaded tarball with
+`npm install ./kmatzen-ffmpeg-sdk-VERSION.tgz`. See the
+[package guide](../wasm/README.md) for browser setup and relinking.
+
+To build locally, keep the Emscripten environment and `FFMPEG_SRC` from
+the build step active. Use a clean FFmpeg source tree matching the static
+libraries. With Node 22, npm, TypeScript and Chrome on PATH, run
+
+```sh
+bash wasm/package.sh
+bash wasm/test-rebuild.sh build/wasm/dist/*.tar.gz
+bash wasm/test-package.sh build/wasm/dist/*.tgz
+```
+
+The rebuild check compares both runtime files byte for byte.
+Set `CHROME_BIN` to a Chromium executable if needed. The package test installs
+the tarball offline outside the checkout and checks the same RGB pixels,
+timestamps, EOF, retained frame and seek in Node, Chrome and a browser worker.
+CI requires the TypeScript consumer check. Locally it runs when `tsc` is on PATH.
 
 ## Framewright compatibility example
 

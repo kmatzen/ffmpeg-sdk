@@ -47,7 +47,10 @@ jobs:
   linux:
     needs: package
     runs-on: ubuntu-latest
-    container: python:3.12-trixie
+    # Use the Docker Official Image on ECR to avoid Docker Hub rate limits on shared runners.
+    container: public.ecr.aws/docker/library/python:3.12-trixie
+    env:
+      FFIR_TEST_DEVICE: vulkan
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
@@ -60,7 +63,7 @@ jobs:
       - name: Install Debian FFmpeg and headers
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ffmpeg libavdevice-dev pkg-config cmake
+          apt-get install -y --no-install-recommends ffmpeg libavdevice-dev pkg-config cmake mesa-vulkan-drivers
       - name: Test native library
         run: |
           c/build.sh
@@ -68,6 +71,7 @@ jobs:
           cmake -S . -B build/native -DFFIR_BUILD_TESTS=ON
           cmake --build build/native
           ctest --test-dir build/native --output-on-failure
+          bash tests/check_cpp.sh
       - name: Fetch pinned Framewright color fixtures
         uses: actions/checkout@v6
         with:
@@ -82,8 +86,10 @@ jobs:
           python -m pip install pytest numpy jsonschema
           tools/build_probe.sh
           python tools/make_surface.py
-          python -m pytest -q tests/test_sdk.py tests/test_graph.py tests/test_probe_viz_lsp.py tests/test_video.py
+          python -m pytest -q tests/test_sdk.py tests/test_graph.py tests/test_probe_viz_lsp.py tests/test_video.py tests/test_application.py tests/test_devices.py tests/test_cuda_dlpack.py
           bash tests/check_framewright.sh build/framewright
+      - name: Verify indexed seeks against sequential decoding
+        run: python -m benchmarks.seek
       - name: Validate example with a clean wheel installation
         run: |
           python -m venv /tmp/sdk
@@ -91,6 +97,11 @@ jobs:
           cd /tmp
           /tmp/sdk/bin/ffmpeg-sdk check "$GITHUB_WORKSPACE/examples/pip_grid.ff"
           /tmp/sdk/bin/python "$GITHUB_WORKSPACE/tests/check_minimal.py"
+      - name: Compile installed CUDA kernels offline
+        working-directory: /tmp
+        run: |
+          /tmp/sdk/bin/python -m pip install nvidia-cuda-nvrtc-cu12==12.9.86
+          /tmp/sdk/bin/python "$GITHUB_WORKSPACE/tests/check_cuda_wheel.py"
 
   wasm:
     needs: package
@@ -112,14 +123,30 @@ jobs:
           ref: 3a0867c2bfda4a4d4309ca1a8cbdc6175e67f587 # n7.1.5
           path: build/ffmpeg-src
           persist-credentials: false
-      - name: Test in-memory FFV1 sessions under Node
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build the WebAssembly package and corresponding source archive
         run: |
           build/emsdk/emsdk install 4.0.10
           build/emsdk/emsdk activate 4.0.10
           source build/emsdk/emsdk_env.sh
           export PATH="$GITHUB_WORKSPACE/build/emsdk/upstream/bin:$PATH"
-          FFMPEG_SRC="$GITHUB_WORKSPACE/build/ffmpeg-src" bash wasm/build.sh
-          node wasm/test.mjs
+          export FFMPEG_SRC="$GITHUB_WORKSPACE/build/ffmpeg-src"
+          bash wasm/build.sh
+          bash wasm/package.sh
+          bash wasm/test-rebuild.sh build/wasm/dist/*.tar.gz
+      - name: Test the installed package in Node, TypeScript, Chrome and a module worker
+        run: |
+          npm install --prefix "$RUNNER_TEMP/types" --ignore-scripts --no-audit --no-fund typescript@5.9.3
+          export PATH="$RUNNER_TEMP/types/node_modules/.bin:$PATH"
+          tsc --version
+          bash wasm/test-package.sh build/wasm/dist/*.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm-distributions
+          path: build/wasm/dist/
+          if-no-files-found: error
 
   test:
     needs: package
@@ -171,12 +198,16 @@ jobs:
         with:
           name: distributions
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: wasm-distributions
+          path: dist
       - name: Publish tested distributions
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         working-directory: dist
         run: |
-          sha256sum --check SHA256SUMS
+          sha256sum --check SHA256SUMS WASM-SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
-            ./*.whl ./*.tar.gz SHA256SUMS
+            ./*.whl ./*.tar.gz ./*.tgz SHA256SUMS WASM-SHA256SUMS

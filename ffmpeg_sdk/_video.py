@@ -15,6 +15,15 @@ from pathlib import Path
 from ._engine import C_DIR, _state_root
 
 
+class CudaPlane(ct.Structure):
+    _fields_ = [
+        ("address", ct.c_size_t),
+        ("pitch", ct.c_int),
+        ("row_bytes", ct.c_int),
+        ("rows", ct.c_int),
+    ]
+
+
 class Info(ct.Structure):
     _fields_ = [
         (name, ct.c_int)
@@ -31,6 +40,26 @@ class Info(ct.Structure):
             "transfer",
         ]
     ] + [("pts", ct.c_int64), ("duration", ct.c_int64)]
+
+
+class Signal(ct.Structure):
+    _fields_ = [
+        ("format", ct.c_char_p),
+        ("matrix", ct.c_char_p),
+        ("range", ct.c_char_p),
+        ("primaries", ct.c_char_p),
+        ("transfer", ct.c_char_p),
+        ("chroma_location", ct.c_char_p),
+        ("bit_depth", ct.c_int),
+        ("chroma_width_factor", ct.c_int),
+        ("chroma_height_factor", ct.c_int),
+        ("rgb", ct.c_int),
+        ("matrix_code", ct.c_int),
+        ("range_code", ct.c_int),
+        ("primaries_code", ct.c_int),
+        ("transfer_code", ct.c_int),
+        ("chroma_location_code", ct.c_int),
+    ]
 
 
 class HDRInfo(ct.Structure):
@@ -57,6 +86,7 @@ def _compile():
     digest = hashlib.sha256(
         source.read_bytes()
         + source.with_suffix(".h").read_bytes()
+        + (C_DIR / "ffir_scale.h").read_bytes()
         + flags.encode()
         + versions
         + os.uname().machine.encode()
@@ -69,6 +99,10 @@ def _compile():
         cache = _state_root()
         cache.mkdir(parents=True, exist_ok=True)
     target = cache / f"video-{digest}.so"
+    if not target.exists() and not os.access(cache, os.W_OK):
+        cache = _state_root()
+        cache.mkdir(parents=True, exist_ok=True)
+        target = cache / f"video-{digest}.so"
     if not target.exists():
         with tempfile.TemporaryDirectory(dir=cache) as tmp:
             output = Path(tmp) / "video.so"
@@ -104,7 +138,18 @@ def library():
         setattr(lib, name, fn)
 
     bind("video_error", None, number, string, ct.c_size_t)
+    bind("device_type", string, number)
+    bind("device_open", number, out, string, string)
+    bind("device_close", None, ptr)
+    bind("frame_device", string, ptr)
+    bind("frame_cuda_plane", number, ptr, number, ct.POINTER(CudaPlane))
+    bind("frame_upload", number, ptr, ptr, out)
+    bind("frame_download", number, ptr, out)
+    bind("reader_open_device", number, out, string, info, ptr)
     bind("reader_open", number, out, string, info)
+    bind("reader_signal", number, ptr, ct.POINTER(Signal))
+    bind("frame_signal", number, ptr, ct.POINTER(Signal))
+    bind("reader_next_pts", number, ptr, ct.POINTER(ct.c_int64))
     bind("reader_read", number, ptr, out, info)
     bind("reader_seek_frame", number, ptr, ct.c_int64)
     bind("reader_seek_indexed", number, ptr, ct.c_int64, ct.c_int64)
@@ -113,6 +158,7 @@ def library():
     bind("reader_close", None, ptr)
     bind("frame_retain", ptr, ptr)
     bind("frame_release", None, ptr)
+    bind("frame_dynamic_hdr", number, ptr)
     bind("frame_hdr", number, ptr, ct.POINTER(HDRInfo))
     bind("frame_format", string, ptr)
     bind("frame_plane", ptr, ptr, number, ct.POINTER(number))

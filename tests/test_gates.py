@@ -453,3 +453,12 @@ def test_filter_complex_becomes_a_typed_graph_and_map_order_survives():
     assert toks[toks.index("-map") + 1] == "[v]", toks  # written first, mapped first
     ir2, _ = rt.parse(toks)
     assert rt.emit(ir2) == toks  # and it is stable
+
+
+def test_fixture_elapsed_time():
+    from capture_runtime import fix_clock
+
+    line = "frame=    0 fps=0.0 time=N/A speed=N/A elapsed=0:00:00.00    "
+    assert fix_clock(line) == fix_clock(line.replace("00.00", "00.01"))
+    assert fix_clock(line) != fix_clock(line.replace("time=N/A", "time=00:00:00.04"))
+    assert fix_clock(line) != fix_clock(line.replace("elapsed=", "duration="))
