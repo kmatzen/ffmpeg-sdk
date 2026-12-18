@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes as ct
 import hashlib
 import json
+import math
 import os
 import tempfile
 import weakref
@@ -95,6 +96,13 @@ class Frame:
             result[field] = (value, source)
         return result
 
+    @cached_property
+    def dynamic_hdr(self) -> frozenset[str]:
+        """Dynamic HDR side data present on this frame, without interpreting it."""
+        flags = check(library().frame_dynamic_hdr(self._handle))
+        names = ("hdr10_plus", "dovi_rpu", "dovi_metadata", "hdr_vivid")
+        return frozenset(name for bit, name in enumerate(names) if flags & (1 << bit))
+
     @property
     def hdr_metadata(self):
         """Decoded frame side data. Missing mastering fields remain None."""
@@ -165,14 +173,14 @@ class Frame:
 
     def to_linear(self, *, reference_white_nits=100):
         """Float32 RGB with source primaries and 1.0 at reference white."""
-        if reference_white_nits <= 0:
+        if not math.isfinite(reference_white_nits) or reference_white_nits <= 0:
             raise ValueError("Expected positive reference white")
         values = self.numpy("rgb48le").astype("float32") / 65535
         linear = colors._transfer(values, self.color.transfer)
         return (linear * (100 / reference_white_nits)).astype("float32")
 
-    def preview(self):
-        """Tone-map to an 8-bit sRGB preview using luminance-based Reinhard."""
+    def preview(self, *, curve="reinhard", dither=False):
+        """Tone-map to an 8-bit sRGB preview with optional ordered dithering."""
         import numpy as np
 
         rgb = self.to_linear()
@@ -189,11 +197,18 @@ class Frame:
             )
         elif self.color.primaries != "bt709":
             raise ValueError("Preview requires BT.709 or BT.2020 primaries")
-        y = np.maximum(rgb @ [0.2126, 0.7152, 0.0722], 0)
-        mapped = rgb / (1 + y[..., None])
-        return np.rint(255 * colors._transfer(mapped, "srgb", encode=True).clip(0, 1)).astype(
-            "uint8"
-        )
+        if curve == "clip":
+            mapped = rgb
+        elif curve in ("reinhard", "exponential"):
+            y = np.maximum(rgb @ [0.2126, 0.7152, 0.0722], 0)[..., None]
+            if curve == "reinhard":
+                mapped = rgb / (1 + y)
+            else:
+                # The limiting scale at black is one.
+                mapped = rgb * np.divide(-np.expm1(-y), y, out=np.ones_like(y), where=y > 0)
+        else:
+            raise ValueError("Expected reinhard, exponential or clip curve")
+        return colors._quantize(colors._transfer(mapped, "srgb", encode=True), "u1", dither)
 
     def __dlpack_device__(self):
         return (1, 0)
@@ -483,18 +498,21 @@ class VideoWriter:
         check(library().writer_write(self._handle, data, view.nbytes, row))
         self.position += 1
 
-    def write_linear(self, rgb):
+    def write_linear(self, rgb, *, dither=False):
         """RGB floats in output primaries, with 1.0 representing 100 nits."""
         import numpy as np
 
         values = np.asarray(rgb)
         if not np.issubdtype(values.dtype, np.floating) or not np.isfinite(values).all():
             raise ValueError("Expected finite linear-light floats")
+        # A float16 cannot represent the maximum 16-bit integer code.
+        if values.dtype.itemsize < 4:
+            values = values.astype("float32")
         encoded = colors._transfer(values, self.color.transfer, encode=True)
         if self.format.startswith("bgr"):
             encoded = encoded[..., ::-1]
         dtype = _FORMATS[self.format]
-        self.write(np.rint(encoded.clip(0, 1) * np.iinfo(dtype).max).astype(dtype))
+        self.write(colors._quantize(encoded, dtype, dither))
 
     def consume(self, frames, transform=None):
         """Synchronous processing with one frame in flight and writer backpressure."""

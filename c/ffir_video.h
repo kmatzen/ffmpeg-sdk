@@ -50,6 +50,15 @@ typedef struct {
     int has_primaries, has_luminance, has_light;
 } ffir_hdr_info;
 int ffir_frame_hdr(const ffir_frame *, ffir_hdr_info *);
+/* Presence on the decoded frame only. No payload parsing or tone mapping. */
+enum {
+    FFIR_HDR10_PLUS = 1,
+    FFIR_DOVI_RPU = 2,
+    FFIR_DOVI_METADATA = 4,
+    FFIR_HDR_VIVID = 8
+};
+/* Returns a bitmask of the above flags, or a negative AVERROR. */
+int ffir_frame_dynamic_hdr(const ffir_frame *);
 const char *ffir_frame_format(const ffir_frame *);
 /* Borrowed plane valid while its frame reference is alive. */
 const uint8_t *ffir_frame_plane(const ffir_frame *, int plane, int *stride);

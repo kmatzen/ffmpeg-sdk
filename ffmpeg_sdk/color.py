@@ -132,3 +132,21 @@ def _transfer(x, transfer, *, encode=False):
             return np.where(x < 0.018, 4.5 * x, 1.099 * x**0.45 - 0.099)
         return np.where(x < 0.081, x / 4.5, ((x + 0.099) / 1.099) ** (1 / 0.45))
     raise ValueError(f"Unsupported or missing transfer {transfer!r}, specify a color override")
+
+
+def _quantize(encoded, dtype, dither):
+    """Quantize nonlinear RGB with optional centered, channel-neutral Bayer offsets."""
+    import numpy as np
+
+    codes = encoded.clip(0, 1)
+    codes *= np.iinfo(dtype).max
+    if dither:
+        if codes.ndim != 3 or codes.shape[-1] != 3:
+            raise ValueError("Expected H x W x 3 RGB values")
+        bayer = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]])
+        # Broadcast one threshold row at a time without an image-sized mask.
+        offsets = (bayer - 7.5) / 16
+        columns = np.arange(codes.shape[1]) % 4
+        for row in range(4):
+            codes[row::4] += offsets[row, columns, None]
+    return np.rint(codes, out=codes).astype(dtype)

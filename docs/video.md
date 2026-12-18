@@ -154,6 +154,36 @@ Unspecified mastering fields remain None. Set `codec="libx264rgb"` for
 lossless 8-bit RGB H.264 with QP 0. Default FFV1 stores 8-bit BGR0 or 16-bit planar GBR
 for exact RGB round trips. This does not preserve the original compressed stream.
 
+### HDR previews and precision
+
+```python
+with ff.VideoReader("input.hevc") as source:
+    for frame in source:
+        if frame.dynamic_hdr:
+            print(frame.timestamp, sorted(frame.dynamic_hdr))
+        preview = frame.preview(curve="exponential", dither=True)
+```
+
+After BT.2020 to BT.709 conversion when needed, the preview scales linear
+RGB by the ratio of output to input luminance. With 100 nits as one unit,
+the default `reinhard` maps Y to Y/(1+Y). The `exponential` curve maps Y to
+1−exp(−Y). Choose `clip` to skip tone mapping and clamp each channel to
+the display range. The result is always an 8-bit sRGB array.
+
+Both `preview()` and `writer.write_linear(rgb)` accept `dither=True`.
+This applies a fixed 4×4 Bayer pattern of less than half a code value
+before rounding, shared by all channels and frames. The default is off.
+For writes this targets the packed 8- or 16-bit input to the encoder.
+The encoder controls any later quantization such as Main10 conversion.
+
+`frame.dynamic_hdr` is a frozen set of side data names reported by the decoder.
+It can contain `hdr10_plus`, `dovi_rpu`, `dovi_metadata` and `hdr_vivid`.
+An empty set says only that the decoder exposed none of these on this frame.
+The C function `ffir_frame_dynamic_hdr` and C++ method `Frame::dynamic_hdr()`
+return the corresponding flags from `ffir_video.h`. These diagnostics are
+separate from static `hdr_metadata`. Previews ignore dynamic instructions
+and re-encoding does not preserve them.
+
 ## Native consumers
 
 Build with `cmake -S . -B build/native && cmake --build build/native`.

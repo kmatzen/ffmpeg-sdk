@@ -314,6 +314,25 @@ int ffir_frame_hdr(const ffir_frame *f, ffir_hdr_info *out) {
     return out->has_primaries || out->has_luminance || out->has_light;
 }
 
+int ffir_frame_dynamic_hdr(const ffir_frame *f) {
+    if (!f)
+        return AVERROR(EINVAL);
+    int flags = 0;
+    if (av_frame_get_side_data(f->av, AV_FRAME_DATA_DYNAMIC_HDR_PLUS))
+        flags |= FFIR_HDR10_PLUS;
+#if LIBAVUTIL_VERSION_MAJOR >= 57
+    if (av_frame_get_side_data(f->av, AV_FRAME_DATA_DOVI_RPU_BUFFER))
+        flags |= FFIR_DOVI_RPU;
+    if (av_frame_get_side_data(f->av, AV_FRAME_DATA_DOVI_METADATA))
+        flags |= FFIR_DOVI_METADATA;
+#endif
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(57, 28, 100)
+    if (av_frame_get_side_data(f->av, AV_FRAME_DATA_DYNAMIC_HDR_VIVID))
+        flags |= FFIR_HDR_VIVID;
+#endif
+    return flags;
+}
+
 const char *ffir_frame_format(const ffir_frame *f) {
     return f ? av_get_pix_fmt_name(f->av->format) : NULL;
 }
