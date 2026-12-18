@@ -95,8 +95,8 @@ with ff.VideoReader("source.mp4") as source, ff.VideoDevice("vulkan") as device:
 
 Uploads preserve the source layout. Unsupported layouts raise an error.
 Download before packing pixels, writing through the CPU writer, accessing
-NumPy or exporting DLPack. Direct device DLPack and external GPU stream
-synchronization are unavailable. The CPU export requires a private copy.
+NumPy or exporting CPU DLPack. CUDA frames also support
+[GPU DLPack](#cuda-dlpack). Other hardware backends require a download.
 The equivalent C++ calls are `ffir::VideoDevice`, `VideoReader(path, device)`,
 `frame.upload(device)` and `frame.download()`. The C API returns a null
 plane for device frames.
@@ -105,6 +105,54 @@ Run `FFIR_TEST_DEVICE=vulkan python -m pytest -q tests/test_devices.py`
 with a Vulkan driver to test storage and lifetime. Set `FFIR_TEST_DECODER`
 to a backend with H.264 decode support for the seek test. Linux CI uses
 Mesa software Vulkan for transfers. macOS runs the VideoToolbox tests.
+
+## CUDA DLPack
+
+For NVIDIA decoding, use an FFmpeg build with CUDA and NVDEC support, an
+NVIDIA driver and a CuPy installation matching your CUDA runtime. For
+example, install `cupy-cuda12x` for CUDA 12. The base SDK has no CuPy or
+CUDA build dependency. CuPy is required for CUDA export even when the
+consumer is PyTorch.
+
+```python
+import cupy as cp
+import ffmpeg_sdk as ff
+
+with ff.VideoReader("source.mp4", device="cuda") as reader:
+    frame = reader[0]
+    print(frame.__dlpack_device__())  # (2, CUDA device ordinal)
+    rgb = cp.from_dlpack(frame)       # uint8, height × width × 3
+    luma = frame.cuda_plane(0)        # native samples, including higher bit depths
+
+# rgb and luma remain valid independently of the decoder.
+print(rgb.shape, luma.dtype)
+```
+
+A CUDA consumer such as `torch.from_dlpack(frame)` receives an independent,
+writable RGB24 allocation on the decoding GPU. The bridge copies between
+the FFmpeg and CuPy contexts on that GPU without staging pixels through the
+CPU. It fences each plane transfer before releasing the decoder surface.
+CuPy exports the RGB allocation as a legacy DLPack capsule and handles
+the consumer stream handoff. Cross-device requests and `copy=False` raise
+`BufferError`. The transfer fences can serialize other work on the device.
+
+Supported layouts are NV12, P010LE, P016LE, YUV420P, YUV444P and YUV444P16LE.
+RGB conversion uses the frame's matrix and range interpretation, nearest
+chroma expansion and rounding to eight bits. It preserves transfer and
+primaries. Results can differ from CPU swscale near chroma edges. For
+precision-sensitive work, `frame.cuda_plane(i)` returns a contiguous CuPy
+array on the same GPU. NV12 and P010/P016 have a two-channel UV plane at
+index 1. Planar formats have separate U and V planes. P010 samples remain
+in the high ten bits of uint16 words. Download explicitly for other layouts.
+
+Run the hardware test with a CUDA-capable FFmpeg installation, CuPy,
+NumPy and pytest. It checks two non-default streams, decoder teardown,
+seeking and mutation isolation. Regular CPU CI uses a simulated driver
+for the memory and protocol tests.
+
+```sh
+FFIR_TEST_DECODER=cuda python -m pytest -q tests/test_cuda_dlpack.py tests/test_devices.py
+```
 
 ## Seeking and timing
 

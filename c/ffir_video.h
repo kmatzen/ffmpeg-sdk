@@ -19,6 +19,13 @@ int ffir_device_open(ffir_device **out, const char *name, const char *selector);
 void ffir_device_close(ffir_device *);
 /* Returns "cpu" or the libav device type name. Transfers return owned frames. */
 const char *ffir_frame_device(const ffir_frame *);
+/* Borrowed CUDA device address, never a host pointer. Retain the frame until
+ * all reads finish. Pitch and visible row length are in bytes. */
+typedef struct {
+    uintptr_t address;
+    int pitch, row_bytes, rows;
+} ffir_cuda_plane;
+int ffir_frame_cuda_plane(const ffir_frame *, int plane, ffir_cuda_plane *out);
 /* Upload accepts CPU frames in supported native layouts on Vulkan and VideoToolbox.
  * Download returns a readable CPU frame. Frames outlive their device handles. */
 int ffir_frame_upload(const ffir_frame *, ffir_device *, ffir_frame **out);

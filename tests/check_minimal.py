@@ -1,6 +1,7 @@
 """Smoke test the installed wheel without extras or the source tree."""
 
 import importlib.util
+import sys
 import tempfile
 from pathlib import Path
 
@@ -8,6 +9,8 @@ from ffmpeg_sdk import MediaSample, VideoReader, VideoWriter, device_types, from
 
 assert importlib.util.find_spec("numpy") is None
 assert isinstance(device_types(), tuple)
+assert "cupy" not in sys.modules
+assert "ffmpeg_sdk._cuda" not in sys.modules
 
 with tempfile.TemporaryDirectory() as tmp:
     source = Path(tmp) / "rgb.mkv"

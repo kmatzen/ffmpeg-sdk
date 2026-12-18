@@ -279,11 +279,27 @@ class Frame:
             raise ValueError("Expected reinhard, exponential or clip curve")
         return colors._quantize(colors._transfer(mapped, "srgb", encode=True), "u1", dither)
 
+    def cuda_plane(self, index: int):
+        """Return an independent, packed CuPy array of native CUDA plane samples."""
+        if self.device != "cuda":
+            raise BufferError("Expected a CUDA frame")
+        from . import _cuda
+
+        return _cuda.cuda_plane(self, index)
+
     def __dlpack_device__(self):
+        if self.device == "cuda":
+            from . import _cuda
+
+            return _cuda.device(self)
         self._require_cpu()
         return (1, 0)
 
     def __dlpack__(self, **kwargs):
+        if self.device == "cuda":
+            from . import _cuda
+
+            return _cuda.export(self, **kwargs)
         self._require_cpu()
         if kwargs.pop("copy", None) is False:
             raise BufferError("DLPack export requires an isolated copy")
