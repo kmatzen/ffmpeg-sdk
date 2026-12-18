@@ -1,4 +1,4 @@
-"""Reelwright public API. Both import names share the same classes and state."""
+"""Intercut public API. Both import names share the same classes and state."""
 
 from ffmpeg_sdk import *
 from ffmpeg_sdk import __all__ as __all__

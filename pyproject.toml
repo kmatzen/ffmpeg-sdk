@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "ffmpeg-sdk"
 version = "0.2.0"
-description = "Reelwright builds, validates and runs FFmpeg pipelines from Python, C and the .ff language."
+description = "Intercut builds, validates and runs FFmpeg pipelines from Python, C and the .ff language."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -20,11 +20,11 @@ dev = [
 ]
 
 [project.scripts]
-reelwright = "ffmpeg_sdk.cli:main"
+intercut = "ffmpeg_sdk.cli:main"
 ffmpeg-sdk = "ffmpeg_sdk.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["reelwright", "ffmpeg_sdk", "runtime", "tools"]
+packages = ["intercut", "ffmpeg_sdk", "runtime", "tools"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "ir/ir.schema.json" = "ir/ir.schema.json"

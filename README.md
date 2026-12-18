@@ -1,6 +1,6 @@
-# Reelwright
+# Intercut
 
-Reelwright builds, validates and runs FFmpeg pipelines. Write a media graph in Python or the `.ff` language, check it against your local FFmpeg build, then run it from the command line or embed it in a C application.
+Intercut builds, validates and runs FFmpeg pipelines. Write a media graph in Python or the `.ff` language, check it against your local FFmpeg build, then run it from the command line or embed it in a C application.
 
 Compare [C, Python, the .ff DSL and the CLI](examples/README.md#choose-an-interface) on the same two-pass GIF.
 
@@ -16,9 +16,9 @@ See the [frame runtime roadmap](ROADMAP.md) and [video session guide](docs/video
 
 If you run a one-off `ffmpeg` command in your terminal, **just use the `ffmpeg` CLI**. You do not need an SDK for that.
 
-Use Reelwright when **application code, batch pipelines, or CI jobs** invoke `ffmpeg` programmatically. In real codebases, raw `subprocess.run(["ffmpeg", ...])` runs into six recurring headaches:
+Use Intercut when **application code, batch pipelines, or CI jobs** invoke `ffmpeg` programmatically. In real codebases, raw `subprocess.run(["ffmpeg", ...])` runs into six recurring headaches:
 
-| Pain point with raw `ffmpeg` CLI in code | What Reelwright gives you instead |
+| Pain point with raw `ffmpeg` CLI in code | What Intercut gives you instead |
 | --- | --- |
 | **Nested filtergraphs are write-only strings** — multi-branch `-filter_complex` graphs require global `[pad]` label bookkeeping, manual `split`/`asplit` whenever a stream is reused, and fragile quoting. | **Dedicated `.ff` pipe DSL + composable `Graph` builder** — write clean `.ff` files (`|>` pipes, reusable `fn` subgraphs, `import`, `$params`) or Python functions, reuse streams freely across branches or outputs (`split`/`asplit` inserted automatically), and validate the whole DAG in `libavfilter` before running. |
 | **Late, cryptic failures** — a typo (`-aqmode`), bad enum (`-movflags +foo`), unsupported pixel format (`rgb24` on `libx264`), or missing filter fails mid-job with an unstructured stderr dump. | **`job.check()` validates in ~25 ms before encoding starts** against option tables probed directly from your installed `libav*` libraries — naming the bad option, suggesting fixes (`did you mean aq-mode?`), and refusing container/codec/pixel-format/graph mismatches up front. |
@@ -26,7 +26,7 @@ Use Reelwright when **application code, batch pipelines, or CI jobs** invoke `ff
 | **Scraping `stderr` for progress & errors** — every script writes its own brittle regexes for `frame=`, `speed=`, and failure reasons. | **Typed `Progress` events & classified `Error` reports** (`unknown_encoder`, `codec_incompatible`, `missing_input`, etc.) pointing to the offending IR path. |
 | **Multi-pass & temp-file messes** — `-pass 2` isn't a standalone command; callers forget pass 1 or leave `ffmpeg2pass-0.log` files scattered across working directories. | **Managed `run()` plans** automatically split two-pass IR into pass 1 → pass 2 inside an isolated scratch directory while keeping outputs where you asked — and separately listing `receipt.partial` if a failed run left half-written files. |
 | **Silent option/order traps** — `-ss` means keyframe seek before `-i` and decode-and-discard after `-i`; `-map` order silently swaps streams. | **Explicit, diffable Pipeline IR (JSON)** where seek mode, stream order, and filter graphs are structured data you can review, store next to rendered media, and replay. |
-| **Build portability surprises** — a command that worked on Linux fails on macOS Homebrew because FreeType (`drawtext`) or NVENC wasn't compiled in. | **Live build introspection (`capabilities()` / `reelwright caps`)** tells you what *this machine's* `ffmpeg` binary actually supports. |
+| **Build portability surprises** — a command that worked on Linux fails on macOS Homebrew because FreeType (`drawtext`) or NVENC wasn't compiled in. | **Live build introspection (`capabilities()` / `intercut caps`)** tells you what *this machine's* `ffmpeg` binary actually supports. |
 
 ---
 
@@ -46,7 +46,7 @@ pip install -e .
 uv pip install -e .
 ```
 
-Run `reelwright --help` or `python -m reelwright --help`. In Python, use `import reelwright`.
+Run `intercut --help` or `python -m intercut --help`. In Python, use `import intercut`.
 The distribution keeps its `ffmpeg-sdk` identifier. Existing `ffmpeg-sdk` commands and `import ffmpeg_sdk` continue to work. The C API and `.ff` files are unchanged.
 
 ### The `.ff` media-native language (no Python needed)
@@ -92,39 +92,39 @@ Validate, compile, decompile, or run directly from the shell:
 
 ```bash
 # Validate syntax, static types, option tables, and full libavfilter DAG in ~25 ms
-reelwright check examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
+intercut check examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
 
 # Also probe real input files on disk via ffprobe (missing files, silent MP4s, bad tracks, seek bounds)
-reelwright check --probe-inputs examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
+intercut check --probe-inputs examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
 
 # Visualize the compiled pipeline DAG (ascii, mermaid, or Graphviz dot)
-reelwright graph examples/pip_grid.ff --format ascii
-reelwright graph examples/pip_grid.ff --format mermaid
+intercut graph examples/pip_grid.ff --format ascii
+intercut graph examples/pip_grid.ff --format mermaid
 
 # Print the compiled ffmpeg command (with auto-inserted split/asplit and pad labels)
-reelwright compile examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
+intercut compile examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
 
 # Start the .ff Language Server (stdio JSON-RPC: hover docs, autocomplete for 483 filters, live diagnostics)
-reelwright lsp
+intercut lsp
 
 # Decompile any existing ffmpeg command into readable .ff source
-reelwright decompile -- ffmpeg -i in.mp4 -i logo.png \
+intercut decompile -- ffmpeg -i in.mp4 -i logo.png \
   -filter_complex '[0:v]scale=1280:-2[bg];[bg][1:v]overlay=10:10,format=yuv420p[v]' \
   -map '[v]' -map 0:a -c:v libx264 -crf 21 out.mp4
 
 # Run with real-time typed progress and structured receipt
-reelwright run examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
+intercut run examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
 ```
 
-You can also load or decompile `.ff` from Python via `reelwright.from_file("examples/pip_grid.ff", params={...})` and `reelwright.decompile("ffmpeg -i ...")`.
+You can also load or decompile `.ff` from Python via `intercut.from_file("examples/pip_grid.ff", params={...})` and `intercut.decompile("ffmpeg -i ...")`.
 
 ### Python API
 
 ```python
-import reelwright
+import intercut
 
 # 1. Build a pipeline with a clean verb (transcode, clip, remux, extract_frames, thumbnail)
-job = reelwright.transcode(
+job = intercut.transcode(
     "in.mp4",
     "out.mp4",
     scale=(1280, 720),
@@ -135,7 +135,7 @@ job = reelwright.transcode(
 )
 
 # Or adopt an existing ffmpeg command without rewriting it:
-job = reelwright.from_cli(
+job = intercut.from_cli(
     "ffmpeg -i in.mp4 -vf scale=1280:720 -c:v libx264 -crf 24 -preset veryfast -c:a copy out.mp4"
 )
 
@@ -156,18 +156,18 @@ print(receipt.ok, receipt.files, receipt.report)
 #### Catching mistakes before encoding
 
 ```python
-import reelwright
+import intercut
 
 # Typo in an encoder option -> caught in <2 ms with a suggestion:
-reelwright.transcode("in.mp4", "out.mp4", video_options={"aqmode": 1}).check()
+intercut.transcode("in.mp4", "out.mp4", video_options={"aqmode": 1}).check()
 # ValidationError: [surface] outputs[0].streams[0] (libx264): aqmode: 'libx264' has no option 'aqmode'; did you mean aq-mode?
 
 # Container/codec mismatch -> caught by libav* in ~25 ms:
-reelwright.transcode("in.mp4", "out.mp4", video_codec="rawvideo").check()
+intercut.transcode("in.mp4", "out.mp4", video_codec="rawvideo").check()
 # ValidationError: [preflight] container: codec rawvideo cannot be written in mp4
 
 # Unsupported pixel format -> caught by libav* in ~25 ms:
-reelwright.transcode("in.mp4", "out.mp4", video_codec="libx264", pix_fmt="rgb24").check()
+intercut.transcode("in.mp4", "out.mp4", video_codec="libx264", pix_fmt="rgb24").check()
 # ValidationError: [preflight] pix_fmt: libx264 cannot encode rgb24
 ```
 
@@ -176,7 +176,7 @@ reelwright.transcode("in.mp4", "out.mp4", video_codec="libx264", pix_fmt="rgb24"
 Build arbitrarily nested multi-input, multi-branch, multi-output graphs as regular Python functions — with zero manual `[pad]` strings and automatic `split`/`asplit` insertion whenever a stream is reused:
 
 ```python
-import reelwright
+import intercut
 
 def bordered_inset(stream, width, border=4, color="white"):
     return stream.scale(width, -2).pad(f"iw+{border*2}", f"ih+{border*2}", border, border, color=color)
@@ -184,7 +184,7 @@ def bordered_inset(stream, width, border=4, color="white"):
 def pip(bg, fg, *, width=320, margin=16):
     return bg.overlay(bordered_inset(fg, width), x=f"W-w-{margin}", y=margin)
 
-g = reelwright.Graph(title="2x2-grid-with-pip")
+g = intercut.Graph(title="2x2-grid-with-pip")
 a, b = g.input("cam_a.mp4"), g.input("cam_b.mp4")
 
 # Reuse streams across branches freely; compose any filter from your build via .filter(...)
@@ -207,56 +207,56 @@ receipt = pipe.run()
 
 ```python
 # Frame-accurate clip vs fast keyframe stream-copy clip
-reelwright.clip("in.mp4", "cut.mp4", start="00:00:10", duration=5, exact=True).run()
-reelwright.clip("in.mp4", "fast.mp4", start="00:00:10", duration=5, exact=False).run()
+intercut.clip("in.mp4", "cut.mp4", start="00:00:10", duration=5, exact=True).run()
+intercut.clip("in.mp4", "fast.mp4", start="00:00:10", duration=5, exact=False).run()
 
 # Lossless container remux with faststart
-reelwright.remux("in.mkv", "out.mp4", faststart=True).run()
+intercut.remux("in.mkv", "out.mp4", faststart=True).run()
 
 # Extract frames or a single thumbnail
-reelwright.extract_frames("in.mp4", "frames/f_%04d.png", fps=2, scale=(640, 360)).run()
-reelwright.thumbnail("in.mp4", "thumb.jpg", at="00:00:05", width=640).run()
+intercut.extract_frames("in.mp4", "frames/f_%04d.png", fps=2, scale=(640, 360)).run()
+intercut.thumbnail("in.mp4", "thumb.jpg", at="00:00:05", width=640).run()
 
 # Two-pass encode (automatically runs pass 1 -> pass 2 and cleans up pass logs)
-reelwright.transcode("in.mp4", "out.mp4", video_bitrate="2M", crf=None, two_pass=True).run()
+intercut.transcode("in.mp4", "out.mp4", video_bitrate="2M", crf=None, two_pass=True).run()
 
 # Inspect media files or installed ffmpeg capabilities
-info = reelwright.probe_media("in.mp4")
-encoders = reelwright.capabilities()["encoder"]
+info = intercut.probe_media("in.mp4")
+encoders = intercut.capabilities()["encoder"]
 ```
 
-### Command-line interface (`reelwright`)
+### Command-line interface (`intercut`)
 
 ```bash
 # Check a .ff pipeline or an existing ffmpeg command in ~25 ms before encoding
-reelwright check examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
-reelwright check -- ffmpeg -i in.mp4 -vf scale=1280:720 -c:v libx264 -crf 24 out.mp4
-reelwright check --json -- ffmpeg -i in.mp4 -c:v rawvideo out.mp4
+intercut check examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
+intercut check -- ffmpeg -i in.mp4 -vf scale=1280:720 -c:v libx264 -crf 24 out.mp4
+intercut check --json -- ffmpeg -i in.mp4 -c:v rawvideo out.mp4
 
 # Compile a .ff pipeline to a shell-ready ffmpeg command
-reelwright compile examples/palette_gif.ff --set width=320
+intercut compile examples/palette_gif.ff --set width=320
 
 # Decompile an existing ffmpeg command into readable .ff source
-reelwright decompile -- ffmpeg -i in.mp4 -vf scale=1280:720 -c:v libx264 -crf 24 -c:a copy out.mp4
+intercut decompile -- ffmpeg -i in.mp4 -vf scale=1280:720 -c:v libx264 -crf 24 -c:a copy out.mp4
 
 # Emit Pipeline IR JSON from a .ff file or an existing ffmpeg command
-reelwright parse examples/pip_grid.ff
-reelwright parse -- ffmpeg -i in.mp4 -vf scale=1280:720 -c:v libx264 out.mp4
+intercut parse examples/pip_grid.ff
+intercut parse -- ffmpeg -i in.mp4 -vf scale=1280:720 -c:v libx264 out.mp4
 
 # Validate and execute with typed progress and JSON receipt (CLI or C libav* backend)
-reelwright run --json examples/palette_gif.ff --set in=in.mp4 --set out=out.gif
-reelwright run --backend libav --json examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
-reelwright run --json -- ffmpeg -i in.mp4 -c:v libx264 -crf 24 out.mp4
+intercut run --json examples/palette_gif.ff --set in=in.mp4 --set out=out.gif
+intercut run --backend libav --json examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
+intercut run --json -- ffmpeg -i in.mp4 -c:v libx264 -crf 24 out.mp4
 
 # Visualize a pipeline DAG (ascii, mermaid, or Graphviz dot)
-reelwright graph examples/pip_grid.ff --format mermaid
+intercut graph examples/pip_grid.ff --format mermaid
 
 # Start the .ff Language Server (JSON-RPC over stdio for VS Code / Neovim / Helix)
-reelwright lsp
+intercut lsp
 
 # List what this machine's ffmpeg binary supports
-reelwright caps
-reelwright caps --kind encoder
+intercut caps
+intercut caps --kind encoder
 ```
 
 ### C11 library & native `libav*` backend (`c/ffir.h`, `build/libffir.a`, `build/ffir`)
@@ -274,9 +274,9 @@ c/build.sh                           # compiles build/libffir.a, build/ffir, bui
 From Python, pass `backend="libav"` to run any pipeline (including `.ff` scripts) through the isolated C `libav*` worker, or call `iter_frames()` to stream decoded/filtered RGB24 frames without muxing:
 
 ```python
-import reelwright
+import intercut
 
-job = reelwright.from_file("examples/pip_grid.ff", params={"in": "a.mp4", "cam": "b.mp4"})
+job = intercut.from_file("examples/pip_grid.ff", params={"in": "a.mp4", "cam": "b.mp4"})
 receipt = job.run(backend="libav")
 
 for w, h, rgb in job.iter_frames(max_frames=10):
@@ -354,8 +354,8 @@ Current status against `ffmpeg 9.1` (config `sha256:c42b8134be6f1057`, GPL build
 - **[`GAPS.md`](GAPS.md)** — History of closed round-trip gaps and gate defects.
 
 ```
-pyproject.toml             Installable package metadata and `reelwright` CLI entry point
-reelwright/                Python entry points
+pyproject.toml             Installable package metadata and `intercut` CLI entry point
+intercut/                Python entry points
 ffmpeg_sdk/                SDK implementation, .ff language (dsl.py), decompiler, input probe, DAG visualizer (viz.py), LSP (lsp.py), Graph/Stream, CLI
 c/                         C11 library (ffir.h, libffir.a), JSON IR parser, argv compiler, libav* executor, standalone `ffir` CLI, and C tests
 examples/                  Example .ff pipelines (pip_grid.ff, palette_gif.ff, helpers.ff)

@@ -63,7 +63,7 @@ three seconds each and a soundtrack of at least five seconds. The montage
 uses only the video from each clip and the audio from the music file.
 
 ```sh
-reelwright run examples/montage.ff --probe-inputs --no-overwrite \
+intercut run examples/montage.ff --probe-inputs --no-overwrite \
   --set first=arrival.mp4 --set second=action.mp4 --set third=outro.mp4 \
   --set music=score.wav --set out=highlights.mp4
 ```
@@ -105,7 +105,7 @@ the paths and execution order. Pass two opens the PNG written by pass one.
 
 ```python
 from pathlib import Path
-import reelwright as ff
+import intercut as ff
 
 out = Path("build/dsl-gif").resolve()
 out.mkdir()
@@ -121,11 +121,11 @@ second.run(probe_inputs=True, overwrite=False, raise_on_error=True)
 
 ```sh
 examples/gif/run.sh "$src" build/cli-gif
-reelwright check --probe-inputs --json --ir build/cli-gif/encode.json
-reelwright compile --ir build/cli-gif/encode.json
+intercut check --probe-inputs --json --ir build/cli-gif/encode.json
+intercut compile --ir build/cli-gif/encode.json
 ```
 
-The script runs `reelwright parse` twice, then `reelwright run` for each
+The script runs `intercut parse` twice, then `intercut run` for each
 job. Inspect `palette-receipt.json` and `encode-receipt.json` for the
 commands, outputs and exit codes. The plans contain absolute file paths.
 

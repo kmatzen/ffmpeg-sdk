@@ -1,6 +1,6 @@
 """Zero-dependency JSON-RPC 2.0 Language Server (LSP) for `.ff` media pipeline files.
 
-Launch over stdio with `reelwright lsp`. Provides:
+Launch over stdio with `intercut lsp`. Provides:
 - **Live diagnostics (`textDocument/publishDiagnostics`)**: syntax errors, static type
   mismatches (`Video` vs `Audio` vs `Clip`), unknown filters/codecs, bad option names,
   invalid enum values, out-of-range numbers, and live `libav*` pre-flight refusals, with
@@ -106,7 +106,7 @@ class FFAnalysisService:
                         "end": {"line": line, "character": col + 12},
                     },
                     "severity": 1,
-                    "source": "reelwright",
+                    "source": "intercut",
                     "message": str(exc),
                 }
             ]
@@ -118,7 +118,7 @@ class FFAnalysisService:
                         "end": {"line": 0, "character": 1},
                     },
                     "severity": 1,
-                    "source": "reelwright",
+                    "source": "intercut",
                     "message": str(exc),
                 }
             ]
@@ -136,7 +136,7 @@ class FFAnalysisService:
                         "end": {"line": last_line, "character": 80},
                     },
                     "severity": 1,
-                    "source": "reelwright/preflight",
+                    "source": "intercut/preflight",
                     "message": err,
                 }
             )
@@ -341,7 +341,7 @@ class StdioLSPServer:
                                 "triggerCharacters": [".", ">", "(", ":", " "],
                             },
                         },
-                        "serverInfo": {"name": "reelwright-lsp", "version": "0.2.0"},
+                        "serverInfo": {"name": "intercut-lsp", "version": "0.2.0"},
                     },
                 }
             )

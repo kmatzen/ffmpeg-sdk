@@ -1,14 +1,14 @@
-"""Command-line interface for Reelwright.
+"""Command-line interface for Intercut.
 
 Commands:
-    reelwright check     <FILE.ff | --ir FILE | -- ffmpeg ...>   Validate in ~25 ms before encoding
-    reelwright compile   <FILE.ff | --ir FILE | -- ffmpeg ...>   Print the compiled ffmpeg command
-    reelwright decompile <--ir FILE | -- ffmpeg ...>             Decompile ffmpeg CLI or IR into .ff
-    reelwright graph     <FILE.ff | --ir FILE | -- ffmpeg ...>   Render pipeline DAG (ascii|mermaid|dot)
-    reelwright parse     <FILE.ff | -- ffmpeg ...>               Emit Pipeline IR JSON
-    reelwright run       <FILE.ff | --ir FILE | -- ffmpeg ...>   Validate and execute with typed receipt
-    reelwright lsp                                               Start the .ff Language Server on stdio
-    reelwright caps      [--kind KIND]                           List codecs/filters/formats in this build
+    intercut check     <FILE.ff | --ir FILE | -- ffmpeg ...>   Validate in ~25 ms before encoding
+    intercut compile   <FILE.ff | --ir FILE | -- ffmpeg ...>   Print the compiled ffmpeg command
+    intercut decompile <--ir FILE | -- ffmpeg ...>             Decompile ffmpeg CLI or IR into .ff
+    intercut graph     <FILE.ff | --ir FILE | -- ffmpeg ...>   Render pipeline DAG (ascii|mermaid|dot)
+    intercut parse     <FILE.ff | -- ffmpeg ...>               Emit Pipeline IR JSON
+    intercut run       <FILE.ff | --ir FILE | -- ffmpeg ...>   Validate and execute with typed receipt
+    intercut lsp                                               Start the .ff Language Server on stdio
+    intercut caps      [--kind KIND]                           List codecs/filters/formats in this build
 """
 
 from __future__ import annotations
@@ -246,8 +246,8 @@ def _add_set_arg(p: argparse.ArgumentParser) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="ffmpeg-sdk" if Path(sys.argv[0]).stem == "ffmpeg-sdk" else "reelwright",
-        description="Reelwright builds, validates and runs FFmpeg pipelines.",
+        prog="ffmpeg-sdk" if Path(sys.argv[0]).stem == "ffmpeg-sdk" else "intercut",
+        description="Intercut builds, validates and runs FFmpeg pipelines.",
     )
     sub = parser.add_subparsers(dest="subcommand", required=True)
 

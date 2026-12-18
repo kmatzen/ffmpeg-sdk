@@ -1,8 +1,8 @@
 # High-quality palette-optimized GIF using media literals and automatic stream splitting
 #
-# Check:   reelwright check   examples/palette_gif.ff
-# Compile: reelwright compile examples/palette_gif.ff --set width=320
-# Run:     reelwright run     examples/palette_gif.ff --set in=clip.mp4 --set out=clip.gif
+# Check:   intercut check   examples/palette_gif.ff
+# Compile: intercut compile examples/palette_gif.ff --set width=320
+# Run:     intercut run     examples/palette_gif.ff --set in=clip.mp4 --set out=clip.gif
 
 param in    : Path = "in.mp4"
 param out   : Path = "out.gif"

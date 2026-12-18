@@ -1,4 +1,4 @@
-"""Run Reelwright with python -m reelwright."""
+"""Run Intercut with python -m intercut."""
 
 from ffmpeg_sdk.cli import main
 

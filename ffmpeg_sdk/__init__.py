@@ -1,4 +1,4 @@
-"""Reelwright provides a typed Python interface to FFmpeg.
+"""Intercut provides a typed Python interface to FFmpeg.
 
 Quick start:
     import ffmpeg_sdk

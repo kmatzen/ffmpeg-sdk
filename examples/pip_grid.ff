@@ -1,8 +1,8 @@
 # 2x2 mosaic + bordered picture-in-picture + intro fade + audio mix + dual HD/preview outputs
 #
-# Check:   reelwright check   examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
-# Compile: reelwright compile examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
-# Run:     reelwright run     examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
+# Check:   intercut check   examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
+# Compile: intercut compile examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
+# Run:     intercut run     examples/pip_grid.ff --set in=a.mp4 --set cam=b.mp4
 
 import "./helpers.ff"
 
