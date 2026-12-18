@@ -186,34 +186,70 @@ _WEIGHTS = {
 }
 
 
-def _rgb(xp, planes, matrix, levels, fmt):
+# One thread per output pixel. Strides are in samples, including when U and
+# V are offset views into a single interleaved allocation.
+_RGB_KERNEL = r"""
+__device__ unsigned char quantize(float value) {
+    return (unsigned char)rintf(fminf(1.f, fmaxf(0.f, value)) * 255.f);
+}
+
+extern "C" __global__ void rgb24(
+    const Sample *y, const Sample *u, const Sample *v, unsigned char *out,
+    long long width, long long height, long long sy, long long su, long long sv,
+    long long step, long long subsample, float black, float span, float center,
+    float chroma, float kr, float kg, float kb)
+{
+    const long long col = blockIdx.x * blockDim.x + threadIdx.x;
+    const long long row = blockIdx.y * blockDim.y + threadIdx.y;
+    if (col >= width || row >= height) return;
+
+    const long long cy = row / subsample;
+    const long long cx = (col / subsample) * step;
+    const float luma = (y[row * sy + col] - black) / span;
+    const float cb = (u[cy * su + cx] - center) / chroma;
+    const float cr = (v[cy * sv + cx] - center) / chroma;
+    const float red = luma + (2.f - 2.f * kr) * cr;
+    const float blue = luma + (2.f - 2.f * kb) * cb;
+    const float green = (luma - kr * red - kb * blue) / kg;
+    unsigned char *pixel = out + 3 * (row * width + col);
+    pixel[0] = quantize(red);
+    pixel[1] = quantize(green);
+    pixel[2] = quantize(blue);
+}
+"""
+
+
+@lru_cache(maxsize=2)
+def _kernel(factory, unit):
+    sample = {1: "unsigned char", 2: "unsigned short"}[unit]
+    return factory(f"typedef {sample} Sample;\n" + _RGB_KERNEL, "rgb24")
+
+
+def _rgb(cp, planes, matrix, levels, fmt):
     if matrix not in _WEIGHTS or levels not in ("full", "limited"):
         raise BufferError("Unsupported CUDA color interpretation")
     kr, kb = _WEIGHTS[matrix]
-    kg = 1 - kr - kb
     y = planes[0]
     u, v = (planes[1][:, :, 0], planes[1][:, :, 1]) if len(planes) == 2 else planes[1:]
+    h, w = y.shape
+    unit = y.dtype.itemsize
+    _, _, interleaved, factor = _LAYOUTS[fmt]
     # P010 stores 10 significant bits in the high bits of each 16-bit word.
-    scale = 256 if y.dtype.itemsize == 2 else 1
+    scale = 256 if unit == 2 else 1
     full_scale = 1023 * 64 if fmt == "p010le" else 256 * scale - 1
     black, span, chroma = (
         (16 * scale, 219 * scale, 224 * scale)
         if levels == "limited"
         else (0, full_scale, full_scale)
     )
-
-    def expand(channel):
-        if channel.shape != y.shape:
-            channel = channel.repeat(2, axis=0).repeat(2, axis=1)[: y.shape[0], : y.shape[1]]
-        return (channel.astype(xp.float32) - 128 * scale) / chroma
-
-    cb, cr = expand(u), expand(v)
-    luma = (y.astype(xp.float32) - black) / span
-    red = luma + (2 - 2 * kr) * cr
-    blue = luma + (2 - 2 * kb) * cb
-    green = (luma - kr * red - kb * blue) / kg
-    rgb = xp.stack((red, green, blue), axis=2)
-    return xp.rint(rgb.clip(0, 1) * 255).astype(xp.uint8)
+    pitches = [p.strides[0] // unit for p in (y, u, v)]
+    geometry = (w, h, *pitches, 2 if interleaved else 1, factor)
+    color = (black, span, 128 * scale, chroma, kr, 1 - kr - kb, kb)
+    out = cp.empty((h, w, 3), dtype=cp.uint8)
+    args = (y, u, v, out, *map(cp.int64, geometry), *map(cp.float32, color))
+    grid = ((w + 31) // 32, (h + 7) // 8)
+    _kernel(cp.RawKernel, unit)(grid, (32, 8), args)
+    return out
 
 
 def export(frame, *, stream=None, max_version=None, dl_device=None, copy=None):

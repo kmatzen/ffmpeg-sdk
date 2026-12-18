@@ -142,6 +142,12 @@ the consumer stream handoff. Cross-device requests and `copy=False` raise
 reference a released decoder surface.
 
 Supported layouts are NV12, P010LE, P016LE, YUV420P, YUV444P and YUV444P16LE.
+CuPy uses NVRTC to compile a kernel on first use for each sample width.
+The kernel reads the copied planes using their row strides and writes
+directly to a packed RGB24 allocation (three bytes per pixel). It keeps
+intermediate values per thread, avoiding full-frame floating-point arrays.
+Allow for compilation during benchmark warmup.
+
 RGB conversion uses the frame's matrix and range interpretation, nearest
 chroma expansion and rounding to eight bits. It preserves transfer and
 primaries. Results can differ from CPU swscale near chroma edges. For
@@ -167,8 +173,10 @@ print(y.shape, uv.shape)  # (H, W), (ceil(H/2), ceil(W/2), 2)
 
 Run the hardware test with a CUDA-capable FFmpeg installation, CuPy,
 NumPy and pytest. It checks two non-default streams, decoder teardown,
-seeking and mutation isolation. Regular CPU CI uses a simulated driver
-for the memory and protocol tests.
+seeking and mutation isolation. It also compares all six layouts, both
+ranges and every supported matrix against a NumPy reference with a
+tolerance of one RGB code value. Regular CPU CI runs the pixel code as
+C++ and uses a simulated driver for the memory and protocol tests.
 
 ```sh
 FFIR_TEST_DECODER=cuda python -m pytest -q tests/test_cuda_dlpack.py tests/test_devices.py
