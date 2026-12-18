@@ -1,4 +1,4 @@
-# Frame-oriented media runtime
+# Intercut roadmap
 
 The acceptance target is a Framewright reader and writer that use the public
 SDK for media operations. Framewright owns OpenCV integration, including cv::Mat wrappers,

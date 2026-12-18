@@ -1,4 +1,4 @@
-"""Run practical ffmpeg-sdk recipes on a synthetic clip or a local SDR video."""
+"""Run practical Intercut recipes on a synthetic clip or a local SDR video."""
 
 import argparse
 import hashlib
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-import ffmpeg_sdk as ff
+import intercut as ff
 
 
 def demo(path):

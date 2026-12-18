@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "ffmpeg-sdk"
 version = "0.2.0"
-description = "Typed, validated Python SDK for ffmpeg backed by build introspection and a serializable pipeline IR"
+description = "Intercut builds, validates and runs FFmpeg pipelines from Python, C and the .ff language."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -20,10 +20,11 @@ dev = [
 ]
 
 [project.scripts]
+intercut = "ffmpeg_sdk.cli:main"
 ffmpeg-sdk = "ffmpeg_sdk.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["ffmpeg_sdk", "runtime", "tools"]
+packages = ["intercut", "ffmpeg_sdk", "runtime", "tools"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "ir/ir.schema.json" = "ir/ir.schema.json"

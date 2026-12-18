@@ -11,9 +11,9 @@ if [[ $# != 2 || ! -f $1 ]]; then
     exit 2
 fi
 # Support both an installed command and an uninstalled source checkout.
-sdk=(ffmpeg-sdk)
-if ! command -v ffmpeg-sdk >/dev/null; then
-    sdk=(python -m ffmpeg_sdk.cli)
+sdk=(intercut)
+if ! command -v intercut >/dev/null; then
+    sdk=(python -m intercut)
 fi
 here=$(cd "$(dirname "$0")" && pwd)
 input=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")

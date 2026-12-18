@@ -1,4 +1,4 @@
-# FFmpeg SDK for Node and browsers
+# Intercut for Node and browsers
 
 Install the tarball from the GitHub release with `npm install ./kmatzen-ffmpeg-sdk-VERSION.tgz`.
 Use the default ES module export in Node or map the package name to

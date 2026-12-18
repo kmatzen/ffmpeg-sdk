@@ -5,8 +5,14 @@ import sys
 import tempfile
 from pathlib import Path
 
+import ffmpeg_sdk
+import intercut
 from ffmpeg_sdk import MediaSample, VideoReader, VideoWriter, device_types, from_dsl
 
+assert intercut.__version__ == ffmpeg_sdk.__version__
+assert intercut.__all__ == ffmpeg_sdk.__all__
+for name in ffmpeg_sdk.__all__:
+    assert getattr(intercut, name) is getattr(ffmpeg_sdk, name), name
 assert importlib.util.find_spec("numpy") is None
 assert isinstance(device_types(), tuple)
 assert "cupy" not in sys.modules

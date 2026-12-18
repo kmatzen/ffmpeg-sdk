@@ -1,14 +1,14 @@
-"""Command-line interface for ffmpeg-sdk.
+"""Command-line interface for Intercut.
 
 Commands:
-    ffmpeg-sdk check     <FILE.ff | --ir FILE | -- ffmpeg ...>   Validate in ~25 ms before encoding
-    ffmpeg-sdk compile   <FILE.ff | --ir FILE | -- ffmpeg ...>   Print the compiled ffmpeg command
-    ffmpeg-sdk decompile <--ir FILE | -- ffmpeg ...>             Decompile ffmpeg CLI or IR into .ff
-    ffmpeg-sdk graph     <FILE.ff | --ir FILE | -- ffmpeg ...>   Render pipeline DAG (ascii|mermaid|dot)
-    ffmpeg-sdk parse     <FILE.ff | -- ffmpeg ...>               Emit Pipeline IR JSON
-    ffmpeg-sdk run       <FILE.ff | --ir FILE | -- ffmpeg ...>   Validate and execute with typed receipt
-    ffmpeg-sdk lsp                                               Start the .ff Language Server on stdio
-    ffmpeg-sdk caps      [--kind KIND]                           List codecs/filters/formats in this build
+    intercut check     <FILE.ff | --ir FILE | -- ffmpeg ...>   Validate in ~25 ms before encoding
+    intercut compile   <FILE.ff | --ir FILE | -- ffmpeg ...>   Print the compiled ffmpeg command
+    intercut decompile <--ir FILE | -- ffmpeg ...>             Decompile ffmpeg CLI or IR into .ff
+    intercut graph     <FILE.ff | --ir FILE | -- ffmpeg ...>   Render pipeline DAG (ascii|mermaid|dot)
+    intercut parse     <FILE.ff | -- ffmpeg ...>               Emit Pipeline IR JSON
+    intercut run       <FILE.ff | --ir FILE | -- ffmpeg ...>   Validate and execute with typed receipt
+    intercut lsp                                               Start the .ff Language Server on stdio
+    intercut caps      [--kind KIND]                           List codecs/filters/formats in this build
 """
 
 from __future__ import annotations
@@ -246,8 +246,8 @@ def _add_set_arg(p: argparse.ArgumentParser) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="ffmpeg-sdk",
-        description="Typed validation, .ff pipe DSL, IR parsing, and structured execution for ffmpeg.",
+        prog="ffmpeg-sdk" if Path(sys.argv[0]).stem == "ffmpeg-sdk" else "intercut",
+        description="Intercut builds, validates and runs FFmpeg pipelines.",
     )
     sub = parser.add_subparsers(dest="subcommand", required=True)
 

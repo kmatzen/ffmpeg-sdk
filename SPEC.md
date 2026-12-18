@@ -1,4 +1,4 @@
-# FFmpeg as an SDK: Architecture and Design Specification
+# Intercut architecture and design
 
 **Status:** Specification, working prototype, and 16 passing verification gates against `ffmpeg 9.1` (`sha256:c42b8134be6f1057`, Homebrew GPL build).
 
@@ -86,7 +86,7 @@ The in-process `libav*` backend is opt-in and reserved for workflows the CLI can
 
 ## 4. Introspection: generating the typed surface
 
-Rather than parsing manual pages or maintaining static definitions, `ffmpeg-sdk` extracts the exact option surface of the installed build from two sources:
+Rather than parsing manual pages or maintaining static definitions, Intercut extracts the exact option surface of the installed build from two sources:
 
 | Source | What it provides |
 | --- | --- |
@@ -162,7 +162,7 @@ Two design details made pre-flight practical:
 
 Instead of leaving known `ffmpeg` pitfalls to callers, each one has an explicit IR field or runtime responsibility:
 
-| Pitfall | How `ffmpeg-sdk` handles it |
+| Pitfall | How Intercut handles it |
 | --- | --- |
 | `-ss` changes meaning before vs after `-i` | Explicit `seek.mode` (`input`, `output`, `exact`, `frame`, `safe`); the parser records which position was used. |
 | `time_base` and `pts` rescaling | Public APIs use seconds; explicit `time_base` overrides live under `timestamps`. |
@@ -267,7 +267,7 @@ Today, across all 63 commands on `ffmpeg 9.1`:
 | **P1** | Surface codegen, static validator, pre-flight probe, typed runtime | Filter/option typos, bad enums, out-of-range values, and incompatible build shapes are rejected with named tokens in <100 ms; progress and errors are typed. | **Done** — 4,805 distinct AVOptions across 1,800 objects; static validation <2 ms; pre-flight 20–28 ms (G10); runtime errors & progress <0.2 ms; reproducible builds proved (G11). |
 | **P1b** | Managed run plans (`runtime/run.py`) | Multi-pass IR executes in an isolated directory, matches manual two-pass output bytes, and returns a typed `Receipt`. | **Done** — G9 green (14/14 checks, §8.1). |
 | **P2** | C11 library (`c/ffir.h`, `libffir.a`) & `libav*` backend + RGB24 frame extraction | Differential decoded video & audio parity between CLI and C `libav*` backends; `EscapeHatchUnsupported` enforcement; pure C unit tests + `iter_frames()` frame streaming. | **Done** — G12 green (`tools/check_c_backend.py`): 13 C unit tests + bit-exact video & audio MD5 parity on remux, filtered transcode, and complex `.ff` DAGs. |
-| **P3** | High-level verbs, composable `Graph`, media-native `.ff` language & CLI decompiler | Every verb and `.ff` script compiles to IR; 58/58 corpus commands decompile into `.ff` and re-validate cleanly. | **Done** — `ffmpeg_sdk` package, `Graph`/`Stream`, `.ff` DSL, `ffmpeg-sdk decompile` (58/58 corpus round-trip). *(Hardware fallback execution & persistent receipt store remain optional follow-ups.)* |
+| **P3** | High-level verbs, composable `Graph`, media-native `.ff` language & CLI decompiler | Every verb and `.ff` script compiles to IR; 58/58 corpus commands decompile into `.ff` and re-validate cleanly. | **Done** — `ffmpeg_sdk` package, `Graph`/`Stream`, `.ff` DSL, `intercut decompile` (58/58 corpus round-trip). *(Hardware fallback execution & persistent receipt store remain optional follow-ups.)* |
 
 ---
 

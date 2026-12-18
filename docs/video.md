@@ -1,4 +1,4 @@
-# Video sessions
+# Intercut video sessions
 
 Install with `pip install -e .`. Use a C11 compiler, pkg-config and
 FFmpeg 7 or newer development libraries (avcodec, avformat, avutil, swscale).
@@ -9,7 +9,7 @@ The base install reads and writes frames, bytes and Python buffers. Install
 and graph array callbacks. No computer vision framework is required.
 
 ```python
-import ffmpeg_sdk as ff
+import intercut as ff
 
 with ff.VideoReader("source.mkv") as reader:
     frame = reader.read()
@@ -23,7 +23,7 @@ with ff.VideoReader("source.mkv") as reader:
 ## Read, process and write
 
 ```python
-import ffmpeg_sdk as ff
+import intercut as ff
 
 with ff.VideoReader("input.mp4") as source:
     first = source[0]
@@ -59,7 +59,7 @@ codec, profile, driver and hardware. An explicit request fails at open
 or decode if FFmpeg cannot supply frames on the selected backend.
 
 ```python
-import ffmpeg_sdk as ff
+import intercut as ff
 
 # For an H.264 input on macOS.
 with ff.VideoDevice("videotoolbox") as device:
@@ -116,7 +116,7 @@ consumer is PyTorch.
 
 ```python
 import cupy as cp
-import ffmpeg_sdk as ff
+import intercut as ff
 
 with ff.VideoReader("source.mp4", device="cuda") as reader:
     frame = reader[0]
@@ -316,7 +316,7 @@ RGB bytes in a constant-rate clip and monitors the original timestamps.
 
 ```python
 from threading import Event
-import ffmpeg_sdk as ff
+import intercut as ff
 
 job = ff.from_file("examples/application.ff")
 job = ff.from_json(job.to_json())
@@ -349,7 +349,7 @@ propagate immediately and may leave a sample partially delivered. The runner
 closes closable source iterators on exit. Keep readers and writers in your
 own context managers.
 
-Use `ffmpeg-sdk check` or `graph` to inspect these jobs. Only binding names and
+Use `intercut check` or `graph` to inspect these jobs. Only binding names and
 edges are serialized. Application jobs run in Python through `run_application`.
 Use `run_filtered()` below to connect a native media pipeline to an
 application tree while Python hosts the callbacks.
@@ -443,7 +443,7 @@ the streams. The worker supplies the source of the application tree and
 takes the place of one named sink. Bind the remaining nodes in Python.
 
 ```python
-import ffmpeg_sdk as ff
+import intercut as ff
 
 media = ff.transcode("input.mkv", "edited.mp4", scale=(1280, 720))
 app = ff.from_file("examples/application.ff")

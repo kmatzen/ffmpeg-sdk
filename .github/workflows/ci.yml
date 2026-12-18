@@ -1,4 +1,4 @@
-name: SDK CI and release
+name: Intercut CI and release
 
 on:
   pull_request:
@@ -95,6 +95,7 @@ jobs:
           python -m venv /tmp/sdk
           /tmp/sdk/bin/python -m pip install dist/*.whl
           cd /tmp
+          /tmp/sdk/bin/intercut --help
           /tmp/sdk/bin/ffmpeg-sdk check "$GITHUB_WORKSPACE/examples/pip_grid.ff"
           /tmp/sdk/bin/python "$GITHUB_WORKSPACE/tests/check_minimal.py"
       - name: Compare C, Python, DSL and installed CLI output
@@ -180,6 +181,8 @@ jobs:
           source "$RUNNER_TEMP/sdk/bin/activate"
           python -m pip install dist/*.whl
           cd "$RUNNER_TEMP"
+          python -m intercut --help
+          intercut --help
           ffmpeg-sdk --help
           ffmpeg-sdk check "$GITHUB_WORKSPACE/examples/pip_grid.ff"
           python -c 'from ffmpeg_sdk._engine import ensure_ffir; print(ensure_ffir())'
