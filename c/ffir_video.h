@@ -11,6 +11,18 @@ extern "C" {
 typedef struct ffir_reader ffir_reader;
 typedef struct ffir_writer ffir_writer;
 typedef struct ffir_frame ffir_frame;
+typedef struct ffir_device ffir_device;
+
+/* Compiled device types, not a probe of installed hardware. NULL ends the list. */
+const char *ffir_device_type(int index);
+int ffir_device_open(ffir_device **out, const char *name, const char *selector);
+void ffir_device_close(ffir_device *);
+/* Returns "cpu" or the libav device type name. Transfers return owned frames. */
+const char *ffir_frame_device(const ffir_frame *);
+/* Upload accepts CPU frames in supported native layouts on Vulkan and VideoToolbox.
+ * Download returns a readable CPU frame. Frames outlive their device handles. */
+int ffir_frame_upload(const ffir_frame *, ffir_device *, ffir_frame **out);
+int ffir_frame_download(const ffir_frame *, ffir_frame **out);
 typedef struct {
     int width, height, fps_num, fps_den, tb_num, tb_den;
     int matrix, range, primaries, transfer; /* libav color enums */
@@ -31,6 +43,9 @@ int ffir_reader_next_pts(ffir_reader *, int64_t *pts);
 
 void ffir_video_error(int code, char *message, size_t size);
 int ffir_reader_open(ffir_reader **out, const char *path, ffir_video_info *info);
+/* NULL device selects CPU. A requested device never falls back to CPU frames. */
+int ffir_reader_open_device(ffir_reader **out, const char *path, ffir_video_info *info,
+                            const ffir_device *device);
 /* 1 = frame, 0 = EOF. The caller owns the returned reference. */
 int ffir_reader_read(ffir_reader *, ffir_frame **out, ffir_video_info *info);
 /* Exact presentation order. A backward seek reopens the source. */
@@ -60,7 +75,7 @@ enum {
 /* Returns a bitmask of the above flags, or a negative AVERROR. */
 int ffir_frame_dynamic_hdr(const ffir_frame *);
 const char *ffir_frame_format(const ffir_frame *);
-/* Borrowed plane valid while its frame reference is alive. */
+/* CPU only. Borrowed plane valid while its frame reference is alive. */
 const uint8_t *ffir_frame_plane(const ffir_frame *, int plane, int *stride);
 /* RGB24/BGR24/RGB48LE/BGR48LE. matrix and range override source tags,
  * or use 2 (unspecified matrix) and 0 (unspecified range) for auto. */

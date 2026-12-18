@@ -36,6 +36,8 @@ int main() {
             return 2;
     }
     std::remove(name);
+    if (std::string(held.device()) != "cpu" || held.download().info.pts != held.info.pts)
+        return 7;
     if (held.dynamic_hdr())
         return 6;
     const auto signal = held.signal();

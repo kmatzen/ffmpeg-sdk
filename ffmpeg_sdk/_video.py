@@ -90,6 +90,10 @@ def _compile():
         cache = _state_root()
         cache.mkdir(parents=True, exist_ok=True)
     target = cache / f"video-{digest}.so"
+    if not target.exists() and not os.access(cache, os.W_OK):
+        cache = _state_root()
+        cache.mkdir(parents=True, exist_ok=True)
+        target = cache / f"video-{digest}.so"
     if not target.exists():
         with tempfile.TemporaryDirectory(dir=cache) as tmp:
             output = Path(tmp) / "video.so"
@@ -125,6 +129,13 @@ def library():
         setattr(lib, name, fn)
 
     bind("video_error", None, number, string, ct.c_size_t)
+    bind("device_type", string, number)
+    bind("device_open", number, out, string, string)
+    bind("device_close", None, ptr)
+    bind("frame_device", string, ptr)
+    bind("frame_upload", number, ptr, ptr, out)
+    bind("frame_download", number, ptr, out)
+    bind("reader_open_device", number, out, string, info, ptr)
     bind("reader_open", number, out, string, info)
     bind("reader_signal", number, ptr, ct.POINTER(Signal))
     bind("frame_signal", number, ptr, ct.POINTER(Signal))

@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/hwcontext.h>
 #include <libavutil/mastering_display_metadata.h>
 #include <libavutil/pixdesc.h>
 #include <libswscale/swscale.h>
@@ -12,6 +13,142 @@
 struct ffir_frame {
     AVFrame *av;
 };
+struct ffir_device {
+    AVBufferRef *context;
+    AVBufferRef *pool;
+};
+
+const char *ffir_device_type(int index) {
+    enum AVHWDeviceType type = AV_HWDEVICE_TYPE_NONE;
+    if (index < 0)
+        return NULL;
+    do {
+        type = av_hwdevice_iterate_types(type);
+        if (type == AV_HWDEVICE_TYPE_NONE)
+            return NULL;
+    } while (index--);
+    return av_hwdevice_get_type_name(type);
+}
+
+int ffir_device_open(ffir_device **out, const char *name, const char *selector) {
+    if (!out || !name)
+        return AVERROR(EINVAL);
+    *out = NULL;
+    enum AVHWDeviceType type = av_hwdevice_find_type_by_name(name);
+    if (type == AV_HWDEVICE_TYPE_NONE)
+        return AVERROR(ENOSYS);
+    ffir_device *device = av_mallocz(sizeof(*device));
+    if (!device)
+        return AVERROR(ENOMEM);
+    int rc = av_hwdevice_ctx_create(&device->context, type, selector, NULL, 0);
+    if (rc < 0) {
+        av_free(device);
+        return rc;
+    }
+    *out = device;
+    return 0;
+}
+
+void ffir_device_close(ffir_device *device) {
+    if (device) {
+        av_buffer_unref(&device->pool);
+        av_buffer_unref(&device->context);
+        av_free(device);
+    }
+}
+
+static AVHWFramesContext *frames_context(const AVFrame *v) {
+    return v->hw_frames_ctx ? (AVHWFramesContext *)v->hw_frames_ctx->data : NULL;
+}
+
+const char *ffir_frame_device(const ffir_frame *f) {
+    if (!f)
+        return NULL;
+    const AVHWFramesContext *ctx = frames_context(f->av);
+    return ctx ? av_hwdevice_get_type_name(ctx->device_ctx->type) : "cpu";
+}
+
+/* A pool belongs to the upload device. Each frame keeps its own reference
+ * across pool changes and device destruction. */
+static int prepare_pool(ffir_device *device, const AVFrame *src) {
+    if (device->pool) {
+        AVHWFramesContext *pool = (AVHWFramesContext *)device->pool->data;
+        if (pool->width == src->width && pool->height == src->height &&
+            pool->sw_format == src->format)
+            return 0;
+    }
+    enum AVHWDeviceType type = ((AVHWDeviceContext *)device->context->data)->type;
+    if (type != AV_HWDEVICE_TYPE_VULKAN && type != AV_HWDEVICE_TYPE_VIDEOTOOLBOX)
+        return AVERROR(ENOSYS);
+    AVHWFramesConstraints *limits = av_hwdevice_get_hwframe_constraints(device->context, NULL);
+    if (!limits)
+        return AVERROR(ENOSYS);
+    enum AVPixelFormat hw = limits->valid_hw_formats ? limits->valid_hw_formats[0] : AV_PIX_FMT_NONE;
+    int supported = 0;
+    for (const enum AVPixelFormat *p = limits->valid_sw_formats; p && *p != AV_PIX_FMT_NONE; p++)
+        if (*p == src->format)
+            supported = 1;
+    av_hwframe_constraints_free(&limits);
+    if (!supported || hw == AV_PIX_FMT_NONE)
+        return AVERROR(ENOSYS);
+    AVBufferRef *ref = av_hwframe_ctx_alloc(device->context);
+    if (!ref)
+        return AVERROR(ENOMEM);
+    AVHWFramesContext *pool = (AVHWFramesContext *)ref->data;
+    pool->format = hw;
+    pool->sw_format = src->format;
+    pool->width = src->width;
+    pool->height = src->height;
+    int rc = av_hwframe_ctx_init(ref);
+    if (rc < 0) {
+        av_buffer_unref(&ref);
+        return rc;
+    }
+    av_buffer_unref(&device->pool);
+    device->pool = ref;
+    return 0;
+}
+
+static int transfer(const ffir_frame *src, ffir_device *device, ffir_frame **out) {
+    if (!out || !src)
+        return AVERROR(EINVAL);
+    *out = NULL;
+    if (device && src->av->hw_frames_ctx)
+        return AVERROR(EINVAL);
+    if (!device && !src->av->hw_frames_ctx) {
+        *out = ffir_frame_retain(src);
+        return *out ? 0 : AVERROR(ENOMEM);
+    }
+    AVFrame *v = av_frame_alloc();
+    if (!v)
+        return AVERROR(ENOMEM);
+    int rc = 0;
+    if (device) {
+        rc = prepare_pool(device, src->av);
+        if (rc >= 0)
+            rc = av_hwframe_get_buffer(device->pool, v, 0);
+    }
+    if (rc >= 0)
+        rc = av_hwframe_transfer_data(v, src->av, 0);
+    if (rc >= 0)
+        rc = av_frame_copy_props(v, src->av);
+    if (rc >= 0) {
+        *out = ffir_frame_retain(&(ffir_frame){v});
+        if (!*out)
+            rc = AVERROR(ENOMEM);
+    }
+    av_frame_free(&v);
+    return rc;
+}
+
+int ffir_frame_upload(const ffir_frame *src, ffir_device *device, ffir_frame **out) {
+    return device ? transfer(src, device, out) : AVERROR(EINVAL);
+}
+
+int ffir_frame_download(const ffir_frame *src, ffir_frame **out) {
+    return transfer(src, NULL, out);
+}
+
 struct ffir_reader {
     AVFormatContext *fmt;
     AVCodecContext *dec;
@@ -74,8 +211,9 @@ int ffir_frame_signal(const ffir_frame *f, ffir_signal *out) {
     if (!f || !out)
         return AVERROR(EINVAL);
     const AVFrame *v = f->av;
-    describe_signal(out, v->format, v->colorspace, v->color_range, v->color_primaries, v->color_trc,
-                    v->chroma_location);
+    const AVHWFramesContext *pool = frames_context(v);
+    describe_signal(out, pool ? pool->sw_format : v->format, v->colorspace, v->color_range,
+                    v->color_primaries, v->color_trc, v->chroma_location);
     return 0;
 }
 
@@ -90,7 +228,35 @@ void ffir_reader_close(ffir_reader *r) {
     av_free(r);
 }
 
-int ffir_reader_open(ffir_reader **out, const char *path, ffir_video_info *info) {
+static enum AVPixelFormat select_hardware(AVCodecContext *ctx, const enum AVPixelFormat *formats) {
+    const AVCodecHWConfig *config = ctx->opaque;
+    for (; *formats != AV_PIX_FMT_NONE; formats++)
+        if (*formats == config->pix_fmt)
+            return *formats;
+    return AV_PIX_FMT_NONE;
+}
+
+static int configure_device(AVCodecContext *dec, const AVCodec *codec, AVBufferRef *device) {
+    enum AVHWDeviceType type = ((AVHWDeviceContext *)device->data)->type;
+    for (int i = 0;; i++) {
+        const AVCodecHWConfig *config = avcodec_get_hw_config(codec, i);
+        if (!config)
+            return AVERROR(ENOSYS);
+        if (config->device_type != type ||
+            !(config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX))
+            continue;
+        dec->hw_device_ctx = av_buffer_ref(device);
+        if (!dec->hw_device_ctx)
+            return AVERROR(ENOMEM);
+        // The immutable codec configuration stays valid when seek swaps the reader.
+        dec->opaque = (void *)config;
+        dec->get_format = select_hardware;
+        return 0;
+    }
+}
+
+static int reader_open(ffir_reader **out, const char *path, ffir_video_info *info,
+                       AVBufferRef *device) {
     if (!out || !path || !info)
         return AVERROR(EINVAL);
     *out = NULL;
@@ -118,6 +284,8 @@ int ffir_reader_open(ffir_reader **out, const char *path, ffir_video_info *info)
     }
     if ((rc = avcodec_parameters_to_context(r->dec, s->codecpar)) < 0)
         goto fail;
+    if (device && (rc = configure_device(r->dec, codec, device)) < 0)
+        goto fail;
     r->dec->pkt_timebase = s->time_base;
     if ((rc = avcodec_open2(r->dec, codec, NULL)) < 0)
         goto fail;
@@ -141,6 +309,15 @@ fail:
     return rc;
 }
 
+int ffir_reader_open(ffir_reader **out, const char *path, ffir_video_info *info) {
+    return reader_open(out, path, info, NULL);
+}
+
+int ffir_reader_open_device(ffir_reader **out, const char *path, ffir_video_info *info,
+                            const ffir_device *device) {
+    return reader_open(out, path, info, device ? device->context : NULL);
+}
+
 static int decode(ffir_reader *r) {
     if (r->pending) {
         r->pending = 0;
@@ -150,6 +327,12 @@ static int decode(ffir_reader *r) {
     for (;;) {
         int rc = avcodec_receive_frame(r->dec, r->decoded);
         if (!rc) {
+            if (r->dec->get_format == select_hardware) {
+                const AVCodecHWConfig *config = r->dec->opaque;
+                const AVHWFramesContext *pool = frames_context(r->decoded);
+                if (!pool || pool->device_ctx->type != config->device_type)
+                    return AVERROR(ENOSYS);
+            }
             r->next++;
             return 1;
         }
@@ -235,7 +418,7 @@ int ffir_reader_seek_indexed(ffir_reader *r, int64_t index, int64_t pts) {
     // A separate cursor makes an inaccurate or failed landing reversible.
     ffir_reader *probe = NULL;
     ffir_video_info info;
-    int rc = ffir_reader_open(&probe, r->path, &info);
+    int rc = reader_open(&probe, r->path, &info, r->dec->hw_device_ctx);
     if (rc < 0)
         return rc;
     rc = av_seek_frame(probe->fmt, probe->stream, pts, AVSEEK_FLAG_BACKWARD);
@@ -269,7 +452,7 @@ int ffir_reader_seek_frame(ffir_reader *r, int64_t index) {
     if (index < r->next) {
         ffir_reader *fresh = NULL;
         ffir_video_info info;
-        int rc = ffir_reader_open(&fresh, r->path, &info);
+        int rc = reader_open(&fresh, r->path, &info, r->dec->hw_device_ctx);
         if (rc < 0)
             return rc;
         ffir_reader old = *r;
@@ -338,7 +521,7 @@ const char *ffir_frame_format(const ffir_frame *f) {
 }
 
 const uint8_t *ffir_frame_plane(const ffir_frame *f, int plane, int *stride) {
-    if (!f || !stride || plane < 0 || plane >= 4)
+    if (!f || f->av->hw_frames_ctx || !stride || plane < 0 || plane >= 4)
         return NULL;
     *stride = f->av->linesize[plane];
     return f->av->data[plane];
@@ -363,6 +546,8 @@ int ffir_frame_convert(const ffir_frame *src, const char *format, int matrix, in
         return AVERROR(EINVAL);
     *out = NULL;
     AVFrame *v = src->av;
+    if (v->hw_frames_ctx)
+        return AVERROR(ENOSYS);
     enum AVPixelFormat fmt = av_get_pix_fmt(format);
     if (!packed_bytes(fmt))
         return AVERROR(EINVAL);

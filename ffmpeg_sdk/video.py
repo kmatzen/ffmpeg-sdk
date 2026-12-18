@@ -38,6 +38,51 @@ def _signal(query, handle):
     return colors.Signal(**values)
 
 
+def device_types() -> tuple[str, ...]:
+    """Hardware backends compiled into libav. Opening a device tests availability."""
+    native = library()
+    names = []
+    while name := native.device_type(len(names)):
+        names.append(name.decode())
+    return tuple(names)
+
+
+class VideoDevice:
+    """Explicit FFmpeg hardware device and reusable upload pool."""
+
+    def __init__(self, name: str, selector: str | None = None):
+        if name not in device_types():
+            raise ValueError(f"Unknown or uncompiled hardware device {name!r}")
+        if selector is not None and (not isinstance(selector, str) or "\0" in selector):
+            raise ValueError("Expected a device selector string without NUL")
+        native = library()
+        self.name = name
+        self._handle = Handle()
+        check(
+            native.device_open(
+                ct.byref(self._handle),
+                name.encode(),
+                None if selector is None else selector.encode(),
+            )
+        )
+        self._close = weakref.finalize(self, native.device_close, self._handle)
+
+    def _active(self):
+        if not self._close.alive:
+            raise ValueError("Device closed")
+        return self._handle
+
+    def __enter__(self):
+        self._active()
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+
+    def close(self):
+        self._close()
+
+
 class Frame:
     """A retained native frame. Converted arrays keep their storage alive."""
 
@@ -52,8 +97,31 @@ class Frame:
         self.timestamp = self.pts * self.time_base if self.pts is not None else None
         self.duration = info.duration * self.time_base if info.duration > 0 else None
         self.source_color = colors.ColorSpec._from_info(info)
+        self._override = override
         self.color = override or self.source_color
         self.format = library().frame_format(handle).decode()
+        self.device = library().frame_device(handle).decode()
+
+    def upload(self, device: VideoDevice) -> Frame:
+        """Upload the native pixel layout without converting color or reducing precision."""
+        if not isinstance(device, VideoDevice):
+            raise TypeError("Expected a VideoDevice")
+        self._require_cpu()
+        out = Handle()
+        check(library().frame_upload(self._handle, device._active(), ct.byref(out)))
+        return Frame(out, self._info, self.index, self._override)
+
+    def download(self) -> Frame:
+        """Return a CPU frame ready for host access, preserving the frame clock."""
+        if self.device == "cpu":
+            return self
+        out = Handle()
+        check(library().frame_download(self._handle, ct.byref(out)))
+        return Frame(out, self._info, self.index, self._override)
+
+    def _require_cpu(self):
+        if self.device != "cpu":
+            raise BufferError(f"Call download() before accessing {self.device} pixels on CPU")
 
     @cached_property
     def signal(self) -> colors.Signal:
@@ -118,6 +186,7 @@ class Frame:
         )
 
     def _packed(self, format):
+        self._require_cpu()
         if format not in _FORMATS:
             raise ValueError(f"Expected one of {tuple(_FORMATS)}")
         native = library()
@@ -211,9 +280,13 @@ class Frame:
         return colors._quantize(colors._transfer(mapped, "srgb", encode=True), "u1", dither)
 
     def __dlpack_device__(self):
+        self._require_cpu()
         return (1, 0)
 
     def __dlpack__(self, **kwargs):
+        self._require_cpu()
+        if kwargs.pop("copy", None) is False:
+            raise BufferError("DLPack export requires an isolated copy")
         # DLPack consumers can mutate memory. Never hand them decoder buffers.
         return self.numpy("rgb24", copy=True).__dlpack__(**kwargs)
 
@@ -221,13 +294,25 @@ class Frame:
 class VideoReader:
     """Persistent local-file reader. read() returns None at EOF."""
 
-    def __init__(self, path, *, color=None):
+    def __init__(self, path, *, color=None, device: str | VideoDevice = "cpu"):
         self._path = Path(path).absolute()
         self._override = color
         native = library()
         self._handle = Handle()
         info = Info()
-        check(native.reader_open(ct.byref(self._handle), _path(path), ct.byref(info)))
+        if isinstance(device, str) and device != "cpu":
+            device = VideoDevice(device)
+        if isinstance(device, VideoDevice):
+            self.device = device.name
+            context = device._active()
+        elif device == "cpu":
+            self.device = "cpu"
+            context = None
+        else:
+            raise TypeError("Expected a backend name or VideoDevice")
+        check(
+            native.reader_open_device(ct.byref(self._handle), _path(path), ct.byref(info), context)
+        )
         self._close = weakref.finalize(self, native.reader_close, self._handle)
         self.signal = _signal(native.reader_signal, self._handle)
         self.codec = native.reader_codec(self._handle).decode()

@@ -4,9 +4,10 @@ import importlib.util
 import tempfile
 from pathlib import Path
 
-from ffmpeg_sdk import MediaSample, VideoReader, VideoWriter, from_dsl
+from ffmpeg_sdk import MediaSample, VideoReader, VideoWriter, device_types, from_dsl
 
 assert importlib.util.find_spec("numpy") is None
+assert isinstance(device_types(), tuple)
 
 with tempfile.TemporaryDirectory() as tmp:
     source = Path(tmp) / "rgb.mkv"
@@ -19,7 +20,8 @@ with tempfile.TemporaryDirectory() as tmp:
     with VideoReader(source) as reader, VideoWriter(target, width=35, height=24, fps=25) as writer:
         writer.consume(reader)
     with VideoReader(target) as reader:
-        assert [frame.to_bytes() for frame in reader] == [pixels, pixels]
+        assert reader.device == "cpu"
+        assert [frame.download().to_bytes() for frame in reader] == [pixels, pixels]
 
 samples = []
 job = from_dsl('external_source("read") |> external_sink("write")')

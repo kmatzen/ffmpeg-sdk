@@ -40,7 +40,7 @@ from ffmpeg_sdk.pipeline import (
 )
 from ffmpeg_sdk.probe import MediaInfo, check_inputs, probe_info
 from ffmpeg_sdk.verbs import clip, extract_frames, remux, thumbnail, transcode
-from ffmpeg_sdk.video import Frame, VideoReader, VideoWriter
+from ffmpeg_sdk.video import Frame, VideoDevice, VideoReader, VideoWriter, device_types
 from ffmpeg_sdk.viz import render_ascii, render_dot, render_mermaid
 
 from_cli = Pipeline.from_cli
@@ -58,6 +58,8 @@ __all__ = [
     "HDR10Metadata",
     "Signal",
     "Frame",
+    "VideoDevice",
+    "device_types",
     "VideoReader",
     "VideoWriter",
     "Bitrate",

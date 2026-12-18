@@ -15,6 +15,19 @@ inline int checked(int result) {
     return result;
 }
 
+class VideoDevice {
+    std::shared_ptr<ffir_device> handle;
+    friend class Frame;
+    friend class VideoReader;
+
+  public:
+    explicit VideoDevice(const std::string &name, const char *selector = nullptr) {
+        ffir_device *device = nullptr;
+        checked(ffir_device_open(&device, name.c_str(), selector));
+        handle.reset(device, ffir_device_close);
+    }
+};
+
 // Copies share a retained frame. A borrowed plane must not outlive its owner.
 class Frame {
     std::shared_ptr<ffir_frame> handle;
@@ -29,6 +42,17 @@ class Frame {
         ffir_signal result{};
         checked(ffir_frame_signal(handle.get(), &result));
         return result;
+    }
+    const char *device() const { return ffir_frame_device(handle.get()); }
+    Frame upload(const VideoDevice &device) const {
+        ffir_frame *out = nullptr;
+        checked(ffir_frame_upload(handle.get(), device.handle.get(), &out));
+        return Frame(out, info);
+    }
+    Frame download() const {
+        ffir_frame *out = nullptr;
+        checked(ffir_frame_download(handle.get(), &out));
+        return Frame(out, info);
     }
     int dynamic_hdr() const { return checked(ffir_frame_dynamic_hdr(handle.get())); }
     const uint8_t *plane(int index, int &stride) const {
@@ -49,6 +73,11 @@ class VideoReader {
 
   public:
     ffir_video_info info{};
+    VideoReader(const std::string &path, const VideoDevice &device) {
+        ffir_reader *reader = nullptr;
+        checked(ffir_reader_open_device(&reader, path.c_str(), &info, device.handle.get()));
+        handle.reset(reader);
+    }
     explicit VideoReader(const std::string &path) {
         ffir_reader *reader = nullptr;
         checked(ffir_reader_open(&reader, path.c_str(), &info));
