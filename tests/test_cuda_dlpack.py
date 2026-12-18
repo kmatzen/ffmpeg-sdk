@@ -115,11 +115,26 @@ READY = ["push", "create", "record", "pop", "wait", "destroy"]
 
 @pytest.fixture
 def simulated(monkeypatch):
-    y = np.array([[16, 16, 235, 235] + [7] * 4] * 2, dtype=np.uint8)
-    uv = np.array([[128] * 4 + [8] * 4], dtype=np.uint8)
-    sources = {a.ctypes.data: a for a in (y, uv)}
+    return simulate(monkeypatch)
+
+
+def simulate(monkeypatch, fmt="nv12", samples=None):
+    if samples is None:
+        samples = [
+            np.array([[16, 16, 235, 235]] * 2, dtype=np.uint8),
+            np.full((1, 2, 2), 128, dtype=np.uint8),
+        ]
+    sources = {}
+    info = []
+    for plane in samples:
+        rows = len(plane)
+        data = plane.reshape(rows, -1)
+        padded = np.pad(data, ((0, 0), (0, 4 // data.itemsize)), constant_values=7)
+        sources[padded.ctypes.data] = padded
+        info.append(
+            CudaPlane(padded.ctypes.data, padded.strides[0], data.shape[1] * data.itemsize, rows)
+        )
     driver = Driver(sources)
-    info = [CudaPlane(a.ctypes.data, 8, 4, len(a)) for a in sources.values()]
 
     class Output(np.ndarray):
         def __dlpack__(self, *, stream):
@@ -148,8 +163,8 @@ def simulated(monkeypatch):
     monkeypatch.setattr(_cuda, "_plane", lambda frame, i: info[i])
     frame = object.__new__(ff.Frame)
     frame.device = "cuda"
-    frame.width, frame.height = 4, 2
-    frame.signal = SimpleNamespace(format="nv12", rgb=False)
+    frame.height, frame.width = samples[0].shape
+    frame.signal = SimpleNamespace(format=fmt, rgb=False)
     frame.color = frame.source_color = ff.color.BT709
     return frame, driver, info
 
@@ -176,6 +191,36 @@ def test_pitch_stream_and_independent_storage(simulated):
 
     pixels = np.from_dlpack(Consumer())
     np.testing.assert_array_equal(pixels[0, :, 0], [0, 0, 255, 255])
+
+
+@pytest.mark.parametrize(
+    "fmt,dtype,chroma",
+    [
+        ("nv12", np.uint8, [(2, 3, 2)]),
+        ("p010le", np.uint16, [(2, 3, 2)]),
+        ("p016le", np.uint16, [(2, 3, 2)]),
+        ("yuv420p", np.uint8, [(2, 3)] * 2),
+        ("yuv444p", np.uint8, [(3, 5)] * 2),
+        ("yuv444p16le", np.uint16, [(3, 5)] * 2),
+    ],
+)
+def test_native_batch(monkeypatch, fmt, dtype, chroma):
+    samples = []
+    for i, shape in enumerate([(3, 5), *chroma]):
+        values = np.arange(np.prod(shape), dtype=dtype).reshape(shape) + 32 * i
+        if dtype == np.uint16:
+            values = (values + 512) << 6 if fmt == "p010le" else values + 32768
+        samples.append(values)
+    frame, driver, _ = simulate(monkeypatch, fmt, samples)
+    planes = frame.cuda_planes()
+    assert isinstance(planes, tuple) and len(planes) == len(samples)
+    assert driver.events == READY + [f"copy{i}" for i in range(len(samples))] + ["fence"]
+    for plane, expected in zip(planes, samples):
+        assert plane.flags.c_contiguous and plane.dtype == expected.dtype
+        np.testing.assert_array_equal(np.from_dlpack(plane), expected)
+        plane.fill(0)
+    for plane, expected in zip(frame.cuda_planes(), samples):
+        np.testing.assert_array_equal(plane, expected)
 
 
 def test_reject_unsafe_requests(simulated):
@@ -222,6 +267,8 @@ def test_native_guard_on_cpu(tmp_path):
         frame = reader.read()
     with pytest.raises(BufferError):
         frame.cuda_plane(0)
+    with pytest.raises(BufferError):
+        frame.cuda_planes()
     info = CudaPlane(1, 2, 3, 4)
     assert library().frame_cuda_plane(frame._handle, 0, ct.byref(info)) < 0
     assert not info.address
@@ -278,8 +325,7 @@ def test_nvdec_hardware(tmp_path):
         with stream:
             pixels = cp.from_dlpack(frame)
             pixels[0, 0] = 0
-            y = frame.cuda_plane(0)
-            uv = frame.cuda_plane(1)
+            y, uv = frame.cuda_planes()
             independent = cp.from_dlpack(SeparateProducer(frame))
             # Enqueue a read on the consumer before any host synchronization.
             sample = independent[0, 0].copy()
@@ -326,3 +372,80 @@ def test_benchmark_order_and_timing(simulated, monkeypatch):
         for path in ("gpu", "cpu", "cpu", "gpu", "gpu", "cpu")
         for event in ("fence", path, "fence")
     ]
+
+
+def main10_reference(tmp_path):
+    path = tmp_path / "main10.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=322x242:rate=25,format=yuv420p10le",
+            "-frames:v",
+            "3",
+            "-c:v",
+            "libx265",
+            "-x265-params",
+            "log-level=error:pools=none",
+            "-pix_fmt",
+            "yuv420p10le",
+            str(path),
+        ],
+        check=True,
+    )
+    raw = subprocess.check_output(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-hwaccel",
+            "none",
+            "-i",
+            str(path),
+            "-frames:v",
+            "1",
+            "-pix_fmt",
+            "p010le",
+            "-f",
+            "rawvideo",
+            "-",
+        ]
+    )
+    data = np.frombuffer(raw, dtype="<u2").reshape(-1, 322)
+    # Include values that would be lost by conversion through eight bits.
+    assert np.any(data & 0xC0)
+    return path, data[:242], data[242:].reshape(121, 161, 2)
+
+
+@pytest.mark.skipif(os.getenv("FFIR_TEST_CUDA_MAIN10") != "1", reason="Requires HEVC Main10 NVDEC")
+def test_main10_native_dlpack(tmp_path):
+    import cupy as cp
+
+    path, expected_y, expected_uv = main10_reference(tmp_path)
+    producer = cp.cuda.Stream(non_blocking=True)
+    consumer = cp.cuda.Stream(non_blocking=True)
+    with (
+        ff.VideoDevice("cuda", str(cp.cuda.runtime.getDevice())) as device,
+        ff.VideoReader(path, device=device) as reader,
+    ):
+        frame = reader.read()
+        assert frame.signal.format == "p010le"
+        with producer:
+            y, uv = frame.cuda_planes()
+        with consumer:
+            # CuPy arrays export on the current stream. Establish the dependency
+            # explicitly because the packing kernels ran on a different stream.
+            consumer.wait_event(producer.record())
+            imported = [cp.from_dlpack(p) for p in (y, uv)]
+            copies = [p.copy() for p in imported]
+    del y, uv, frame, reader, device
+    gc.collect()
+    consumer.synchronize()
+    del imported
+    for actual, expected in zip(copies, (expected_y, expected_uv)):
+        assert actual.dtype == cp.uint16
+        np.testing.assert_array_equal(actual.get(), expected)

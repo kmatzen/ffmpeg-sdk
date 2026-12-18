@@ -122,10 +122,10 @@ with ff.VideoReader("source.mp4", device="cuda") as reader:
     frame = reader[0]
     print(frame.__dlpack_device__())  # (2, CUDA device ordinal)
     rgb = cp.from_dlpack(frame)       # uint8, height × width × 3
-    luma = frame.cuda_plane(0)        # native samples, including higher bit depths
+    planes = frame.cuda_planes()      # native samples in one transfer batch
 
-# rgb and luma remain valid independently of the decoder.
-print(rgb.shape, luma.dtype)
+# RGB and native planes remain valid independently of the decoder.
+print(rgb.shape, planes[0].dtype)
 ```
 
 A CUDA consumer such as `torch.from_dlpack(frame)` receives an independent,
@@ -145,10 +145,25 @@ Supported layouts are NV12, P010LE, P016LE, YUV420P, YUV444P and YUV444P16LE.
 RGB conversion uses the frame's matrix and range interpretation, nearest
 chroma expansion and rounding to eight bits. It preserves transfer and
 primaries. Results can differ from CPU swscale near chroma edges. For
-precision-sensitive work, `frame.cuda_plane(i)` returns a contiguous CuPy
-array on the same GPU. NV12 and P010/P016 have a two-channel UV plane at
+precision-sensitive work, use `frame.cuda_planes()` to get a tuple of
+contiguous CuPy arrays with one stream wait for the batch. Use
+`frame.cuda_plane(i)` to copy only one plane. NV12 and P010/P016 have a two-channel UV plane at
 index 1. Planar formats have separate U and V planes. P010 samples remain
 in the high ten bits of uint16 words. Download explicitly for other layouts.
+
+Each array owns independent storage and exports DLPack individually. For
+example, a PyTorch consumer can keep the native NV12 layout without RGB
+conversion. Run the export and handoff with the same CuPy stream current.
+If you change CuPy streams after export, order the new stream after the
+original with an event because packing can still be in flight.
+
+```python
+import torch
+
+# For an NV12 CUDA frame
+y, uv = (torch.from_dlpack(plane) for plane in frame.cuda_planes())
+print(y.shape, uv.shape)  # (H, W), (ceil(H/2), ceil(W/2), 2)
+```
 
 Run the hardware test with a CUDA-capable FFmpeg installation, CuPy,
 NumPy and pytest. It checks two non-default streams, decoder teardown,
@@ -157,6 +172,14 @@ for the memory and protocol tests.
 
 ```sh
 FFIR_TEST_DECODER=cuda python -m pytest -q tests/test_cuda_dlpack.py tests/test_devices.py
+```
+
+For GPUs with HEVC Main10 decode and an FFmpeg build with 10-bit libx265,
+run the additional test below. It compares every P010 sample after a
+cross-stream DLPack handoff and decoder teardown with a software decode.
+
+```sh
+FFIR_TEST_CUDA_MAIN10=1 python -m pytest -q tests/test_cuda_dlpack.py -k main10
 ```
 
 To compare export latency, run from the repository with a CUDA-decodable

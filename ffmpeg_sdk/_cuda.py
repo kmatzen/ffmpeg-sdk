@@ -166,10 +166,12 @@ def _copy_planes(cp, frame, indices):
     return [t.view for t in transfers]
 
 
-def cuda_plane(frame, index):
+def cuda_planes(frame, indices=None):
+    if indices is None:
+        indices = range(_layout(frame)[0])
     cp = _cupy()
     with cp.cuda.Device(device(frame)[1]):
-        return cp.ascontiguousarray(_copy_planes(cp, frame, [index])[0])
+        return tuple(cp.ascontiguousarray(p) for p in _copy_planes(cp, frame, indices))
 
 
 # Kr and Kb for the matrix selected by Frame.color_provenance.
