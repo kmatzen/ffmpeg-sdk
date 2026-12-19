@@ -10,7 +10,7 @@ cd "$work"
 echo '{"private":true,"type":"module"}' >package.json
 npm install --offline --ignore-scripts --no-audit --no-fund "$package"
 node --input-type=module <<'JS'
-import init from '@kmatzen/ffmpeg-sdk';
+import init from '@kmatzen/intercut';
 import {roundtrip} from './roundtrip.mjs';
 await roundtrip(init);
 console.log('Installed package passed in Node');

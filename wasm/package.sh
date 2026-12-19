@@ -21,12 +21,15 @@ cp "$src/COPYING.LGPLv2.1" "$pkg/"
 cp "$emscripten/LICENSE" "$pkg/EMSCRIPTEN-LICENSE"
 cat >"$pkg/package.json" <<JSON
 {
-  "name": "@kmatzen/ffmpeg-sdk",
+  "name": "@kmatzen/intercut",
   "version": "$version",
   "type": "module",
-  "private": true,
+  "publishConfig": {"access": "public"},
+  "keywords": ["ffmpeg", "wasm", "video", "intercut"],
   "description": "Intercut video sessions for Node and browsers powered by FFmpeg",
-  "repository": "github:kmatzen/ffmpeg-sdk",
+  "repository": {"type": "git", "url": "git+https://github.com/kmatzen/intercut.git"},
+  "homepage": "https://github.com/kmatzen/intercut/tree/main/wasm",
+  "bugs": "https://github.com/kmatzen/intercut/issues",
   "types": "./video.d.mts",
   "exports": {
     ".": { "types": "./video.d.mts", "default": "./video.mjs" },
@@ -51,10 +54,10 @@ else
 fi
 cp "$root"/c/{ffir_video.c,ffir_video.h,ffir_video.hpp,ffir_scale.h} "$work/c/"
 cp "$root"/wasm/{build.sh,bindings.cpp,README.md} "$work/wasm/"
-tar -czf "$dist/ffmpeg-sdk-wasm-source-$version.tar.gz" -C "$work" c wasm ffmpeg
+tar -czf "$dist/intercut-wasm-source-$version.tar.gz" -C "$work" c wasm ffmpeg
 (
     cd "$dist"
     checksum=(sha256sum)
     if ! command -v sha256sum >/dev/null; then checksum=(shasum -a 256); fi
-    "${checksum[@]}" "kmatzen-ffmpeg-sdk-$version.tgz" "ffmpeg-sdk-wasm-source-$version.tar.gz" > WASM-SHA256SUMS
+    "${checksum[@]}" "kmatzen-intercut-$version.tgz" "intercut-wasm-source-$version.tar.gz" > WASM-SHA256SUMS
 )

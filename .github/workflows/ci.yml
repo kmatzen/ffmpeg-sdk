@@ -34,10 +34,10 @@ jobs:
         if: github.event_name == 'push' && github.ref_type == 'tag'
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test -f "dist/ffmpeg_sdk-${GITHUB_REF_NAME#v}-py3-none-any.whl"
+          test -f "dist/intercut-${GITHUB_REF_NAME#v}-py3-none-any.whl"
       - name: Checksum distributions
         working-directory: dist
-        run: sha256sum ./*.whl ./*.tar.gz > SHA256SUMS
+        run: sha256sum *.whl *.tar.gz > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: distributions
@@ -95,7 +95,8 @@ jobs:
           python -m venv /tmp/sdk
           /tmp/sdk/bin/python -m pip install dist/*.whl
           cd /tmp
-          /tmp/sdk/bin/intercut --help
+          /tmp/sdk/bin/intercut --version
+          /tmp/sdk/bin/intercut doctor --json
           /tmp/sdk/bin/ffmpeg-sdk check "$GITHUB_WORKSPACE/examples/pip_grid.ff"
           /tmp/sdk/bin/python "$GITHUB_WORKSPACE/tests/check_minimal.py"
       - name: Compare C, Python, DSL and installed CLI output
