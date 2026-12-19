@@ -525,7 +525,7 @@ distribute FFmpeg binaries.
 The `wasm-distributions` CI artifact contains a single ES module package for
 Node and browsers, a corresponding source archive and checksums. Tagged
 releases attach these files to GitHub. Install the downloaded tarball with
-`npm install ./kmatzen-ffmpeg-sdk-VERSION.tgz`. See the
+`npm install ./kmatzen-intercut-VERSION.tgz`. See the
 [package guide](../wasm/README.md) for browser setup and relinking.
 
 To build locally, keep the Emscripten environment and `FFMPEG_SRC` from

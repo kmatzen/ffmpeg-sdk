@@ -256,3 +256,34 @@ def test_cli_parse_check_run_caps(sample_clip: Path, tmp_path: Path) -> None:
     assert r_run.returncode == 0
     payload = json.loads(r_run.stdout)
     assert payload["ok"] is True and out_mp4.exists()
+
+
+def test_agent_cli(tmp_path):
+    def invoke(*args, expected, path=None):
+        env = os.environ.copy()
+        if path is not None:
+            env["PATH"] = path
+        result = subprocess.run(
+            [sys.executable, "-m", "intercut", *args, "--json"],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        assert result.returncode == expected, result.stdout + result.stderr
+        return json.loads(result.stdout)
+
+    available = invoke("doctor", expected=0)
+    assert available["ok"] and available["version"] == ffmpeg_sdk.__version__
+    assert available["libraries"]["libavcodec"]
+    missing = invoke("doctor", expected=1, path=str(tmp_path))
+    assert not missing["ok"] and missing["tools"]["ffmpeg"] is None
+    broken = tmp_path / "broken.ff"
+    broken.write_text("invalid = (")
+    for command in ("check", "compile", "run"):
+        error = invoke(command, str(broken), expected=2)
+        assert not error["ok"] and error["error"]
+    bad_ir = tmp_path / "bad.json"
+    bad_ir.write_text("{}")
+    error = invoke("run", "--ir", str(bad_ir), expected=2)
+    assert not error["ok"] and error["error"]

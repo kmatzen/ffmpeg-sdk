@@ -40,6 +40,10 @@ Use Intercut when **application code, batch pipelines, or CI jobs** invoke `ffmp
 
 ### Install
 
+Use the [tested release files](docs/releases.md#install-from-github-releases)
+or install from a checkout. The package names are `intercut` for Python
+and `@kmatzen/intercut` for Node and browsers.
+
 ```bash
 pip install -e .
 # or with uv:
@@ -47,7 +51,19 @@ uv pip install -e .
 ```
 
 Run `intercut --help` or `python -m intercut --help`. In Python, use `import intercut`.
-The distribution keeps its `ffmpeg-sdk` identifier. Existing `ffmpeg-sdk` commands and `import ffmpeg_sdk` continue to work. The C API and `.ff` files are unchanged.
+The wheel includes the legacy `ffmpeg-sdk` command and `ffmpeg_sdk` import.
+The PyPI project named `ffmpeg-sdk` is unrelated. Start with a fresh virtual
+environment if you installed a pre-rename wheel.
+
+### Coding agents
+
+Read [AGENTS.md](AGENTS.md) for repository checks or use the
+[Intercut skill](skills/intercut/SKILL.md) to process media. The wheel
+also includes `intercut/SKILL.md`. Start with `intercut doctor --json`
+to check local tools and development libraries. For automation use
+`check --probe-inputs --json`, inspect `compile --json` and execute with
+`run --quiet --no-overwrite --json`. Check the process exit status before
+reading the result. Use trusted input paths and inspect any raw FFmpeg options.
 
 ### The `.ff` media-native language (no Python needed)
 
@@ -384,8 +400,6 @@ from the recorded build, the script regenerates the ledger, surface and runtime
 fixtures before verification. The byte-identity baseline stays fixed.
 New unclassified FFmpeg options require review in `tools/make_ledger.py`.
 
-To release, merge the version change in `pyproject.toml`, then tag that commit
-with the matching stable version (for example, `v0.2.0`) and push the tag.
-After all jobs pass, the release job verifies the checksums and publishes
-the tested distributions and `SHA256SUMS` to GitHub Releases. Only this job
-requests write access. Manual runs never publish. No PyPI credentials are used.
+Stable tags publish tested packages and checksum manifests to GitHub
+Releases. The separate [registry workflow](docs/releases.md) publishes
+those same files to PyPI, npm and GitHub Packages.

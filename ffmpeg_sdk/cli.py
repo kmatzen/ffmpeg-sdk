@@ -15,9 +15,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
+from ffmpeg_sdk import __version__
 from ffmpeg_sdk.decompile import decompile_ir
 from ffmpeg_sdk.dsl import DSLEvalError, DSLSyntaxError, load_dsl
 from ffmpeg_sdk.pipeline import Pipeline, capabilities
@@ -81,7 +85,10 @@ def _cmd_compile(args: argparse.Namespace) -> int:
     if not args.no_check:
         report = pipe.check(raise_on_error=False)
         if not report.ok:
-            print(report, file=sys.stderr)
+            if args.json:
+                print(json.dumps({"ok": False, "error": str(report), "stage": "validation"}))
+            else:
+                print(report, file=sys.stderr)
             return 1
     if args.json:
         print(json.dumps(pipe.to_argv(include_ffmpeg=True), indent=2))
@@ -168,7 +175,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
     if not args.no_check:
         report = pipe.check(probe_inputs=args.probe_inputs, raise_on_error=False)
         if not report.ok:
-            print(report, file=sys.stderr)
+            if args.json:
+                print(json.dumps({"ok": False, "error": str(report), "stage": "validation"}))
+            else:
+                print(report, file=sys.stderr)
             return 2
 
     def _on_progress(p: object) -> None:
@@ -244,12 +254,61 @@ def _add_set_arg(p: argparse.ArgumentParser) -> None:
     )
 
 
+def _cmd_doctor(args: argparse.Namespace) -> int:
+    tools = {
+        name: shutil.which(command)
+        for name, command in {
+            "ffmpeg": "ffmpeg",
+            "ffprobe": "ffprobe",
+            "cc": os.environ.get("CC") or "cc",
+            "pkg-config": "pkg-config",
+        }.items()
+    }
+    libraries = {}
+    for lib in (
+        "libavformat",
+        "libavcodec",
+        "libavutil",
+        "libavfilter",
+        "libavdevice",
+        "libswscale",
+        "libswresample",
+    ):
+        version = None
+        if tools["pkg-config"]:
+            result = subprocess.run(
+                [tools["pkg-config"], "--modversion", lib],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=10,
+            )
+            if result.returncode == 0:
+                version = result.stdout.strip()
+        libraries[lib] = version
+    ok = all(tools.values()) and all(libraries.values())
+    if args.json:
+        print(
+            json.dumps({"ok": ok, "version": __version__, "tools": tools, "libraries": libraries})
+        )
+    else:
+        print(f"Intercut {__version__}")
+        for name, value in {**tools, **libraries}.items():
+            print(f"{name:16} {value or 'missing'}")
+    return 0 if ok else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ffmpeg-sdk" if Path(sys.argv[0]).stem == "ffmpeg-sdk" else "intercut",
         description="Intercut builds, validates and runs FFmpeg pipelines.",
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="subcommand", required=True)
+
+    doctor = sub.add_parser("doctor", help="Check local FFmpeg tools and development libraries")
+    doctor.add_argument("--json", action="store_true", help="Emit a machine-readable inventory")
+    doctor.set_defaults(func=_cmd_doctor)
 
     p_parse = sub.add_parser(
         "parse", help="Compile a .ff file or parse an ffmpeg command into Pipeline IR JSON"
@@ -356,7 +415,18 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(head)
     if tail:
         args.cmd = [*getattr(args, "cmd", []), *tail]
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, SystemExit) as exc:
+        if not getattr(args, "json", False) or args.subcommand not in (
+            "run",
+            "check",
+            "compile",
+            "doctor",
+        ):
+            raise
+        print(json.dumps({"ok": False, "error": str(exc), "stage": args.subcommand}))
+        return 2
 
 
 if __name__ == "__main__":

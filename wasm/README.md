@@ -1,14 +1,14 @@
 # Intercut for Node and browsers
 
-Install the tarball from the GitHub release with `npm install ./kmatzen-ffmpeg-sdk-VERSION.tgz`.
+Install the tarball from the GitHub release with `npm install ./kmatzen-intercut-VERSION.tgz`.
 Use the default ES module export in Node or map the package name to
 `video.mjs` with a browser import map. Serve `video.wasm` next to the module
 with MIME type `application/wasm`. When bundling, copy the exported
-`@kmatzen/ffmpeg-sdk/video.wasm` asset and pass its URL through
+`@kmatzen/intercut/video.wasm` asset and pass its URL through
 `init({ locateFile: () => wasmURL })`.
 
 ```js
-import init from "@kmatzen/ffmpeg-sdk";
+import init from "@kmatzen/intercut";
 
 const sdk = await init();
 const writer = new sdk.VideoWriter("/clip.mkv", 64, 48, 25, 1);
@@ -43,8 +43,8 @@ synchronous. Use a module worker for large files.
 
 This WebAssembly module uses FFmpeg under the GNU LGPL version 2.1 or later.
 See COPYING.LGPLv2.1 and EMSCRIPTEN-LICENSE in the package. FFmpeg is provided
-without warranty. The matching source archive `ffmpeg-sdk-wasm-source-VERSION.tar.gz`
-is distributed alongside this tarball. Extract it, activate Emscripten 4.0.10,
+without warranty. The matching source archive `intercut-wasm-source-VERSION.tar.gz`
+is distributed on the [matching GitHub release](https://github.com/kmatzen/intercut/releases). Extract it, activate Emscripten 4.0.10,
 put its upstream/bin on PATH, and run the following from the extracted root.
 
 ```sh

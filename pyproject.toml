@@ -3,14 +3,28 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [project]
-name = "ffmpeg-sdk"
-version = "0.2.0"
+name = "intercut"
+version = "0.3.0"
 description = "Intercut builds, validates and runs FFmpeg pipelines from Python, C and the .ff language."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "jsonschema>=4.20",
 ]
+
+keywords = ["ffmpeg", "video", "audio", "media", "pipeline"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Video",
+    "Environment :: Console",
+]
+
+[project.urls]
+Homepage = "https://github.com/kmatzen/intercut"
+Documentation = "https://github.com/kmatzen/intercut#readme"
+Issues = "https://github.com/kmatzen/intercut/issues"
+Source = "https://github.com/kmatzen/intercut"
+Changelog = "https://github.com/kmatzen/intercut/releases"
 
 [project.optional-dependencies]
 frames = ["numpy>=1.23"]
@@ -27,6 +41,7 @@ ffmpeg-sdk = "ffmpeg_sdk.cli:main"
 packages = ["intercut", "ffmpeg_sdk", "runtime", "tools"]
 
 [tool.hatch.build.targets.wheel.force-include]
+"skills/intercut/SKILL.md" = "intercut/SKILL.md"
 "ir/ir.schema.json" = "ir/ir.schema.json"
 "ledger/ledger.json" = "ledger/ledger.json"
 "surface/manifest.json" = "surface/manifest.json"

@@ -24,8 +24,8 @@ def _base_ir(
     ir: dict[str, Any] = {
         "ir_version": "1.0.0",
         "generator": {
-            "name": "ffmpeg-sdk",
-            "version": "0.2.0",
+            "name": "intercut",
+            "version": "0.3.0",
             "source": source,
         },
         "inputs": inputs,

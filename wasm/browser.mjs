@@ -6,13 +6,13 @@ import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
-const moduleURL = import.meta.resolve('@kmatzen/ffmpeg-sdk');
-const wasmURL = import.meta.resolve('@kmatzen/ffmpeg-sdk/video.wasm');
+const moduleURL = import.meta.resolve('@kmatzen/intercut');
+const wasmURL = import.meta.resolve('@kmatzen/intercut/video.wasm');
 const page = `<!doctype html>
-<script type="importmap">{"imports":{"@kmatzen/ffmpeg-sdk":"/video.mjs"}}</script>
+<script type="importmap">{"imports":{"@kmatzen/intercut":"/video.mjs"}}</script>
 <script type="module">
 try {
-    const {default: init} = await import('@kmatzen/ffmpeg-sdk');
+    const {default: init} = await import('@kmatzen/intercut');
     const {roundtrip} = await import('/roundtrip.mjs');
     await roundtrip(init);
     await new Promise((resolve, reject) => {

@@ -1,0 +1,112 @@
+name: Publish Intercut packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable GitHub release (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+      registry:
+        description: Destination for the verified release assets
+        required: true
+        type: choice
+        options: [all, pypi, npm, github]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch only the published release files and check each digest
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version=${TAG#v}
+          gh release view "$TAG" --json isDraft,isPrerelease | jq -e '(.isDraft or .isPrerelease) | not'
+          gh release download "$TAG" --dir release
+          cd release
+          sha256sum --check --strict SHA256SUMS WASM-SHA256SUMS
+          mkdir python js
+          for file in "intercut-$version-py3-none-any.whl" "intercut-$version.tar.gz" \
+                      "kmatzen-intercut-$version.tgz" "intercut-wasm-source-$version.tar.gz"; do
+            sha256sum "$file" | grep -Fx -f - SHA256SUMS WASM-SHA256SUMS
+          done
+          mv "intercut-$version-py3-none-any.whl" "intercut-$version.tar.gz" python/
+          mv "kmatzen-intercut-$version.tgz" js/
+          tar -xOf js/*.tgz package/package.json | jq -e --arg v "$version" \
+            '.name == "@kmatzen/intercut" and .version == $v and .private != true'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified
+          path: |
+            release/python/
+            release/js/
+          retention-days: 1
+
+  pypi:
+    needs: verify
+    if: inputs.registry == 'all' || inputs.registry == 'pypi'
+    environment: pypi
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: python/
+
+  npm:
+    needs: verify
+    if: inputs.registry == 'all' || inputs.registry == 'npm'
+    environment: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+      - name: Publish with provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish js/*.tgz --access public --ignore-scripts --provenance
+
+  github:
+    needs: verify
+    if: inputs.registry == 'all' || inputs.registry == 'github'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: https://npm.pkg.github.com
+      - name: Publish the same tarball to GitHub Packages
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: npm publish js/*.tgz --registry=https://npm.pkg.github.com --ignore-scripts
