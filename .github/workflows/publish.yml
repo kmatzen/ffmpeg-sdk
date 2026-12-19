@@ -89,7 +89,7 @@ jobs:
       - name: Publish with provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish js/*.tgz --access public --ignore-scripts --provenance
+        run: npm publish ./js/*.tgz --access public --ignore-scripts --provenance
 
   github:
     needs: verify
@@ -109,4 +109,4 @@ jobs:
       - name: Publish the same tarball to GitHub Packages
         env:
           NODE_AUTH_TOKEN: ${{ github.token }}
-        run: npm publish js/*.tgz --registry=https://npm.pkg.github.com --ignore-scripts
+        run: npm publish ./js/*.tgz --registry=https://npm.pkg.github.com --ignore-scripts
